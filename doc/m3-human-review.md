@@ -13,7 +13,8 @@
   5. 回到原本同一 host 終端、checkout 與工作目錄執行 `just test realbox --allow-real-box 5.2.3`。有本輪盒內預設 server 時，還原會先停止它再移除盒子。若只剩殘留的 `herdr.sock`，還原會先確認所有權，再核對盒子已停止或 socket 連線遭拒，之後，隨本輪盒 HOME 一併清理。確認 `restore-files-ok=1`、`restore-window-ok=1`、`restore-ok=1`、`dev-gone=1`、`box-state after-cleanup: home=0 herdr=0`、`backup-removed=1` 與 `cleanup-rc=0`。若前次回 3 或遇到可復原的 exit 1，且已印出 `dev-gone=1` 與 `box-state after-cleanup: home=0 herdr=0`，保留該次輸出。重試成功時若印出 `dev-untouched=1`，將前次盒子清理證據與本次成功的還原和清理證據一併轉錄。若印出 `no-backup=1`，先對照 stderr 列出的路徑與 5.2.1 保存的 `backup=` 路徑。路徑不同時，回到原 UID 與 `TMPDIR` 重跑 5.2.3；單憑退出碼 0 無法確認還原完成。還原或清理未完成時，依診斷處理後重跑 5.2.3。
      核對 host 的 `~/.config/herdr` 是否回到執行前狀態。本輪建立的空掛載點應已移除，原本存在的目錄應保留。
 - [ ] 新終端在盒內 fish，且 Ghostty 新視窗與 host herdr pane 手動進盒的 herdr 都只見盒內 session。缺少 host herdr server 或任一路徑的必要條件時，隔離維持待驗。
-  - 開窗主觀結果、兩條路徑的 socket 與 session 比對、還原輸出：待填。
+  - 開窗主觀結果：待驗（人工）。
+  - 兩條路徑的 socket 與 session 比對與還原輸出（自動化部分）：本 head 的實機紀錄見 #22（以 PR #1210 head 完整 SHA 綁定）與 PR #1210 說明。
 - [ ] VM 實機可用盒內專用金鑰連上遠端並列出該遠端專有的 agent。條件不足時維持待驗。
 
 實機前提：使用解鎖且為使用中（`Active=yes`、`State=active`，未被 GDM greeter 等切走）的圖形桌面與已執行的 Ghostty，具備 distrobox、Ghostty、just 與 realbox help 所列工具。三個命令維持相同 UID、`TMPDIR`（未設定或空值時使用 `/tmp`）、HOME、XDG 設定及工作目錄；備份前確認執行中的 Ghostty 讀取驗收將編輯的同一設定根，且驗收終端的 `XDG_CACHE_HOME` 與該實例的環境一致，解析到同一個 cache 根目錄。設定根須為 `~/.config`（`XDG_CONFIG_HOME` 未設或為空時使用此路徑），或讓非預設設定根下的 `herdr` 成為指向 `~/.config/herdr` 完整絕對路徑的 symlink。確認 manifest 同名盒不存在，兩份 Ghostty 設定均無 worktool 受管區塊，勿並發修改備份或受管設定。此流程會建立並清除本輪盒子，並暫時改動真實設定。退出碼 3 是未判定，不勾選；條件不足時維持待驗。
@@ -32,9 +33,19 @@
 1. 在測試 VM 以 5.2.1、5.2.2 建好 dev 盒。準備一台與測試 VM 不同且可從盒內 SSH 連線的遠端主機，其 herdr 0.9.5 server 已執行，並有一個僅在該遠端存在的測試 agent。記下遠端 SSH alias、herdr session 名稱及 agent 名稱。
 2. 確認盒內 `~/.ssh` 尚未建立或為盒 HOME 內的私有實體目錄。若已連結或掛載 host 的 SSH 設定，此 VM 結果維持待驗，改用 SSH 設定獨立的測試盒。在盒內以 `mkdir -p -m 700 ~/.ssh` 準備 SSH 目錄，再用 `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_m3_vm` 建立本輪專用金鑰。將公鑰交給遠端管理者授權。盒內 SSH alias 將 `IdentityFile` 指向這把金鑰，使用 `IdentitiesOnly yes`，並依遠端提供的指紋確認 SSH 主機金鑰。盒內以 `ssh <alias> true` 確認能使用專用金鑰登入遠端。
 3. 在同一盒內先確認 `HERDR_SOCKET_PATH` 指向盒 HOME 下的 `.config/herdr/herdr.sock`。路徑未確認時，維持待驗並停在此步。確認後執行 `herdr machine add <alias> --remote-session <session> --label <label>`，再以 `herdr machine status --json` 確認該 label 為 `reachable`。執行 `herdr --machine <label> agent list`，確認出現預先記下的遠端測試 agent。若盒內 server 尚未啟動，先啟動它，再以盒內的 `herdr agent list` 確認該 agent 只出現在遠端結果。
-4. 保存可供複查的輸出與結束碼並填寫下列欄位。完成後撤銷遠端對專用公鑰的授權，並依 5.2.3 還原 VM 上的盒子與設定。CI sibling 替身與 VM 分別提供證據；實際安裝的 `herdr-machine` 輔助指令另待 [#1191](https://github.com/ycpss91255/worktool/issues/1191) 補驗。
+4. 保存可供複查的輸出與結束碼，並記錄到 #22 與 PR #1210 說明（不寫入本檔）。完成後撤銷遠端對專用公鑰的授權，並依 5.2.3 還原 VM 上的盒子與設定。CI sibling 替身與 VM 分別提供證據；實際安裝的 `herdr-machine` 輔助指令另待 [#1191](https://github.com/ycpss91255/worktool/issues/1191) 補驗。
 
-- 測試日期（UTC）、checkout SHA、VM 與遠端識別：待填。
-- SSH alias、machine label、遠端 session 與遠端專有 agent 名稱：待填。
-- `ssh`、`machine status`、遠端與盒內的 `agent list` 輸出與結束碼：待填。
-- VM 遠端實機結果：待驗。
+- 測試日期、checkout SHA、VM 與遠端識別、SSH alias 與 machine label、各指令輸出與結束碼、VM 遠端實機結果：本 head 的實機紀錄見 #22（以 PR #1210 head 完整 SHA 綁定）與 PR #1210 說明。
+- 待驗（人工）：實際安裝的 `herdr-machine` 輔助指令（[#1191](https://github.com/ycpss91255/worktool/issues/1191)）；開窗主觀順暢；維護者實體桌面的 5.2 隔離。
+
+## 其餘 VM 驗收結果
+
+- 5.1、5.3、5.4：本 head 的實機紀錄見 #22（以 PR #1210 head 完整 SHA 綁定）與 PR #1210 說明。
+
+## 待驗（人工）
+
+- 5.1 實體機延遲。
+- Ghostty 開窗主觀順暢。
+- 實體桌面的 5.2。
+- F2：[#1191](https://github.com/ycpss91255/worktool/issues/1191) 實際安裝的 `herdr-machine` 輔助指令。
+- [#1224](https://github.com/ycpss91255/worktool/issues/1224) 的決定。
