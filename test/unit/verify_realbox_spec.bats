@@ -2446,6 +2446,15 @@ _assert_51_record_preserves_home_mtime() {
     _assert_51_record_preserves_home_mtime
 }
 
+@test "#1301: 5.1 preserves HOME mtime when only HOME has a trailing slash" {
+    local state_home="${HOME}/.local/state"
+    XDG_STATE_HOME="${state_home}" HOME="${HOME}/" _assert_51_record_preserves_home_mtime
+}
+
+@test "#1301: 5.1 preserves HOME mtime with a double slash before .local in XDG_STATE_HOME" {
+    XDG_STATE_HOME="${HOME}//.local/state" _assert_51_record_preserves_home_mtime
+}
+
 _run_51_with_bad_parent_touch() {
     local real_touch
     real_touch="$(type -P touch)"
