@@ -89,7 +89,8 @@ SH
         assert_failure 1
         assert_output --regexp 'loadavg|docker ps'
         if [ -e "$D/calls" ]; then
-            ! grep -v '^ps ' "$D/calls"
+            run grep -v '^ps ' "$D/calls"
+            assert_failure 1
         fi
     done
 }
@@ -143,7 +144,8 @@ SH
         name=$(awk '/^run / {print $5}' "$D/calls")
         [[ "$name" == worktool-?* ]]
         assert_equal "$(grep '^rm ' "$D/calls")" "rm -fv $name"
-        ! grep prune "$D/calls"
+        run grep prune "$D/calls"
+        assert_failure 1
         if [ -d "$D/clone" ]; then mv "$D/clone" "$D/$condition"; fi
     done
 }
@@ -184,7 +186,7 @@ SH
         esac
         case "$mode" in
             fresh|failed) grep -E '^image rm .*ubuntu:24.04$' "$D/calls" ;;
-            *) ! grep '^image rm' "$D/calls" ;;
+            *) run grep '^image rm' "$D/calls"; assert_failure 1 ;;
         esac
         if [ -d "$D/clone" ]; then mv "$D/clone" "$D/$mode"; fi
         if [ -e "$D/pulled" ]; then mv "$D/pulled" "$D/$mode.pull"; fi
