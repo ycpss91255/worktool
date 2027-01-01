@@ -598,14 +598,19 @@ just test remote "$alias" unit test/unit/log_spec.bats --filter 'log'
 
 測試在 `--privileged` 的 `ubuntu:24.04` 容器內執行。容器內安裝工具並啟動獨立的
 dockerd，以 uid 1000 還原 Git bundle 和執行測試，不沿用主機的高 uid。
-只傳送 HEAD 與可達歷史，未提交的修改、其他分支與本機環境設定不會傳送。
+只傳送腳本所屬 checkout 的 HEAD 與可達歷史，還原後在 stderr 印出完整 commit SHA。
+未提交的修改、其他分支與本機環境設定不會傳送。
 需要其他 ref 的命令（例如預設比較 `origin/main` 的 `changed`）無法直接使用。
 TAP 即時輸出到 stdout，診斷到 stderr。正常完成時傳回遠端測試的退出碼。
 
 成功、失敗及 INT、TERM、HUP 都會等建立操作結束，核對 `owner=worktool` 和
 `worktool.run` 標籤，再以 `docker rm -fv` 移除本輪容器與匿名 volume。
-只移除原先不存在且由本輪拉取的 Ubuntu 標籤，不執行全域清理，也不在遠端主機
-另存檔案。清理失敗會報錯並傳回非零。預檢不鎖定主機，請避免其他工作同時變更
+預檢會記錄全部映像 ID 與 `ubuntu:24.04` 標籤，查詢失敗就停止。只有標籤與映像 ID
+原先都不存在時才移除本輪拉取的標籤。若映像 ID 早已存在（例如只有 digest 參照），
+會保留新標籤並發出警告，以免連帶刪除原有映像。建立失敗且沒有容器時，仍以目前標籤
+指向的 ID 比對。若標籤與本輪容器使用的映像不符，就報錯並保留標籤。
+不執行全域清理，也不在遠端主機另存檔案。清理失敗會報錯並傳回非零。
+預檢不鎖定主機，請避免其他工作同時變更
 同一映像。斷線、SIGKILL 或 Docker 故障可能留下資源，須按本輪標籤核對後處理。
 
 ## CI
