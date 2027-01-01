@@ -33,7 +33,8 @@ SH
 echo "$*" >>"$D/calls"
 case "$1" in
     ps) echo "${ACTIVE:-}"; exit "${PS_RC:-0}" ;;
-    run) echo created ;;
+    run) echo created; exit "${CREATE_RC:-0}" ;;
+    rm) exit "${RM_RC:-0}" ;;
     exec)
         case "$*" in
             *" just test"*)
@@ -107,4 +108,24 @@ SH
     [ ! -e "$D/leak" ]
     grep -F 'exec -i -u 1000' "$D/calls"
     assert_equal "$(tail -5 "$D/argv")" "$(printf '%s\n' test unit 'a b.bats' --filter "$pattern")"
+}
+
+@test "remote removes only its named runner and volumes and fails on cleanup errors" {
+    remote_shims
+    local condition name
+    for condition in TEST_RC=0 TEST_RC=17 CREATE_RC=8 RM_RC=1; do
+        : >"$D/calls"
+        run env "$condition" just test remote "$ALIAS" unit
+        case "$condition" in
+            TEST_RC=0) assert_success ;;
+            TEST_RC=17) assert_failure 17 ;;
+            RM_RC=1) assert_failure; assert_output --partial 'cleanup failed' ;;
+            *) assert_failure ;;
+        esac
+        name=$(awk '/^run / {print $5}' "$D/calls")
+        [[ "$name" == worktool-?* ]]
+        assert_equal "$(grep '^rm ' "$D/calls")" "rm -fv $name"
+        ! grep prune "$D/calls"
+        if [ -d "$D/clone" ]; then mv "$D/clone" "$D/$condition"; fi
+    done
 }
