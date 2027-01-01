@@ -45,7 +45,12 @@ case "$1" in
                 exit "${LS_RC:-0}" ;;
             rm) exit "${IMAGE_RC:-0}" ;;
         esac ;;
-    inspect) echo "base ${OWNER:-$3}" ;;
+    container)
+        if [ "${ABSENT:-0}" = 0 ]; then
+            name=$(awk '/^run / {print $5}' "$D/calls" | tail -1)
+            echo "base ${OWNER:-worktool} ${name#worktool-}"
+        fi ;;
+    inspect) [ "${ABSENT:-0}" = 0 ] || exit 1; echo base ;;
     run) touch "$D/pulled"; echo created; exit "${CREATE_RC:-0}" ;;
     rm) exit "${RM_RC:-0}" ;;
     exec)
@@ -184,4 +189,18 @@ SH
         if [ -d "$D/clone" ]; then mv "$D/clone" "$D/$mode"; fi
         if [ -e "$D/pulled" ]; then mv "$D/pulled" "$D/$mode.pull"; fi
     done
+}
+
+@test "remote handles a pull without a container and refuses a foreign owner" {
+    remote_shims
+    run env ABSENT=1 BEFORE= CREATE_RC=1 just test remote "$ALIAS" unit
+    assert_failure
+    grep -E '^image rm .*ubuntu:24.04$' "$D/calls"
+    run grep '^rm ' "$D/calls"
+    assert_failure 1
+    run env OWNER=other CREATE_RC=1 just test remote "$ALIAS" unit
+    assert_failure
+    assert_output --partial 'ownership'
+    run grep '^rm ' "$D/calls"
+    assert_failure 1
 }
