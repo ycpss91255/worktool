@@ -113,8 +113,8 @@ wait_client
 
 log_info "sending HEAD only; uncommitted changes are excluded"
 runner="docker exec -i -u 1000 -w /work $name"
-git bundle create - HEAD |
-    setsid ssh -T -- "$target" "$runner bash -ec 'cat >/tmp/head.bundle && git clone /tmp/head.bundle .'" >&2 &
+git -C "$SCRIPT_DIR/../.." bundle create - HEAD |
+    setsid ssh -T -- "$target" "$runner bash -ec 'cat >/tmp/head.bundle && git clone /tmp/head.bundle . && git log -1 --format=HEAD=%H'" >&2 &
 wait_client
 
 # SSH passes a single command to the login shell. Escape embedded quotes
