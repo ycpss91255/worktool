@@ -27,6 +27,10 @@ remote_shims() {
 #!/bin/sh
 [ "$1" = -T ] && [ "$2" = -- ] && [ "$3" = "$ALIAS" ] || exit 98
 shift 3
+if [ -n "$BLOCK" ] && echo "$*" | grep -q "$BLOCK"; then
+    touch "$D/blocked"
+    exec sleep 5
+fi
 case "$*" in
     "docker run "*|*" just test"*)
         if [ -n "$SIGNAL" ] && echo "$*" | grep -q "$PHASE"; then
@@ -251,5 +255,35 @@ SH
         mv "$D/clone" "$D/$signal"
         mv "$D/ready" "$D/$signal.ready"
         mv "$D/removed" "$D/$signal.removed"
+    done
+}
+
+@test "launcher interrupts blocked bootstrap and bundle transfer before SSH completes" {
+    remote_shims
+    local phase
+    for phase in 'bash -seuo' 'head.bundle'; do
+        : >"$D/calls"
+        run env BLOCK="$phase" node -e '
+            const fs = require("fs")
+            const {D, ALIAS} = process.env
+            const child = require("child_process").spawn("./script/test/test.sh", ["--remote",ALIAS,"unit"],
+                {stdio:"ignore"})
+            let start
+            const timer = setInterval(() => {
+                if (!fs.existsSync(D+"/blocked")) return
+                clearInterval(timer)
+                start = Date.now()
+                child.kill("SIGTERM")
+            }, 10)
+            child.on("exit", code => {
+                clearInterval(timer)
+                const elapsed = Date.now()-start
+                console.log({code,elapsed})
+                process.exitCode = code === 143 && elapsed < 2500 ? 0 : 1
+            })
+        '
+        assert_success
+        grep '^rm -fv worktool-' "$D/calls"
+        mv "$D/blocked" "$D/$phase.done"
     done
 }
