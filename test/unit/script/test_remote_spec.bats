@@ -17,3 +17,37 @@ setup() {
         [ ! -e "$D/contact" ]
     done
 }
+
+remote_shims() {
+    cat >"$D/ssh" <<'SH'
+#!/bin/sh
+[ "$1" = -T ] && [ "$2" = -- ] && [ "$3" = "$ALIAS" ] || exit 98
+shift 3
+case "$*" in
+    'cat /proc/loadavg') echo "${LOAD:-0.01} 0 0 1/1 1"; exit "${LOAD_RC:-0}" ;;
+esac
+exec sh -c "$*"
+SH
+    cat >"$D/docker" <<'SH'
+#!/bin/bash
+echo "$*" >>"$D/calls"
+case "$1" in
+    ps) echo "${ACTIVE:-}"; exit "${PS_RC:-0}" ;;
+    *) exit 88 ;;
+esac
+SH
+    chmod +x "$D/docker"
+    export ALIAS="$RANDOM"
+}
+
+@test "remote refuses high load, running containers and failed probes without mutation" {
+    remote_shims
+    for probe in LOAD=42 LOAD=bad LOAD_RC=1 ACTIVE=busy PS_RC=1; do
+        run env "$probe" just test remote "$ALIAS" unit
+        assert_failure 1
+        assert_output --regexp 'loadavg|docker ps'
+        if [ -e "$D/calls" ]; then
+            ! grep -v '^ps ' "$D/calls"
+        fi
+    done
+}
