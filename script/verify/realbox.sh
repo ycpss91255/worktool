@@ -872,10 +872,10 @@ _record_emit() {
     local _item="$1" _title="$2" _run_id="$3" _head="$4" _payload="$5" _host _tmp _path _dir
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }
     _dir="${RECORD_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/worktool/realbox-records}"
-    # On a fresh HOME the default record would undo mount cleanup by
-    # creating .local. Restore HOME before publishing a successful record.
-    if [[ ( "${_item}" == 5.1 || "${_item}" == 5.4 ) && ! -d "${HOME}/.config" &&
-        -z "${RECORD_DIR:-}" && -z "${XDG_STATE_HOME:-}" && ! -d "${HOME}/.local" ]]; then
+    # Creating .local changes HOME's mtime even when .config already exists.
+    # Restore HOME before publishing a successful record.
+    if [[ ( "${_item}" == 5.1 || "${_item}" == 5.4 ) && -z "${RECORD_DIR:-}" &&
+        "${_dir}" == "${HOME}/.local/"* && ! -d "${HOME}/.local" ]]; then
         local home_mtime
         home_mtime="$(stat -L -c %y -- "${HOME}")" || return 1
         mkdir -p -- "${HOME}/.local" || return 1
