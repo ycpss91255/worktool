@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../../lib/log.sh
+# shellcheck source-path=SCRIPTDIR/../../lib
+# shellcheck source=log.sh
 source "$(dirname "$0")/../../lib/log.sh"
 
 fail() {
