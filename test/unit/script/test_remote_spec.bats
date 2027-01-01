@@ -390,19 +390,25 @@ SH
     assert_failure 1
 }
 
+create_with_broken_pipe() {
+    CREATE_RC=8 ./script/test/test.sh --remote "$ALIAS" unit 2>&1 | :
+    return "${PIPESTATUS[0]}"
+}
+
+create_with_full_stderr() {
+    CREATE_RC=8 ./script/test/test.sh --remote "$ALIAS" unit 2>/dev/full
+}
+
 @test "remote cleans up failed creation when stderr fails with SIGPIPE" {
     remote_shims
-    run env CREATE_RC=8 bash -c '
-        ./script/test/test.sh --remote "$ALIAS" unit 2>&1 | :
-        exit "${PIPESTATUS[0]}"
-    '
+    run create_with_broken_pipe
     assert_failure 8
     grep '^rm -fv worktool-' "$D/calls"
 }
 
 @test "remote cleans up failed creation when stderr fails with ENOSPC" {
     remote_shims
-    run env CREATE_RC=8 bash -c './script/test/test.sh --remote "$ALIAS" unit 2>/dev/full'
+    run create_with_full_stderr
     assert_failure 8
     grep '^rm -fv worktool-' "$D/calls"
 }
