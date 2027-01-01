@@ -18,11 +18,14 @@ remote() {
 
 load=$(remote 'cat /proc/loadavg') || fail "cannot read /proc/loadavg"
 load=${load%% *}
-[[ $load =~ ^[0-9]+([.][0-9]+)?$ ]] || fail "invalid /proc/loadavg"
+[[ $load =~ ^([0-9]+)([.]([0-9])[0-9]*)?$ ]] || fail "invalid /proc/loadavg"
+# Half-CPU thresholds are exact in tenths. Truncate, never round up.
+load_tenths=$((10#${BASH_REMATCH[1]} * 10 + ${BASH_REMATCH[3]:-0}))
 cpus=$(remote nproc) || fail "cannot query remote CPU count"
 [[ $cpus =~ ^[1-9][0-9]*$ ]] || fail "invalid remote CPU count"
-LC_ALL=C awk -v load="$load" -v cpus="$cpus" 'BEGIN { exit !(2 * load < cpus) }' ||
+if (( load_tenths >= cpus * 5 )); then
     fail "busy: loadavg $load on $cpus CPUs"
+fi
 active=$(remote 'docker ps -q') || fail "docker ps failed"
 [[ -z $active ]] || fail "busy: docker ps found running containers"
 
