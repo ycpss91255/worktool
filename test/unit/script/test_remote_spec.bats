@@ -25,8 +25,26 @@ SH
 remote_shims() {
     cat >"$D/ssh" <<'SH'
 #!/bin/sh
-[ "$1" = -T ] && [ "$2" = -- ] && [ "$3" = "$ALIAS" ] || exit 98
-shift 3
+agent= x11= forwards= tty=
+while [ "$1" != -- ]; do
+    case "$1" in
+        -T) tty=1 ;;
+        -a) agent=1 ;;
+        -x) x11=1 ;;
+        -o) shift; [ "$1" = ClearAllForwardings=yes ] || exit 98; forwards=1 ;;
+        *) exit 98 ;;
+    esac
+    shift
+done
+[ "$tty" = 1 ] && [ "$2" = "$ALIAS" ] || exit 98
+if [ "$agent$x11$forwards" != 111 ]; then touch "$D/forwarding"; fi
+shift 2
+if [ -n "$CHECK_STDIN" ]; then
+    case "$*" in
+        "docker exec "*) ;;
+        *) cat >>"$D/consumed" ;;
+    esac
+fi
 if [ -n "$BLOCK" ] && echo "$*" | grep -q "$BLOCK"; then
     touch "$D/blocked"
     exec sleep 5
@@ -54,8 +72,11 @@ case "$1" in
                     echo "${INVENTORY:-}"
                     exit "${INVENTORY_RC:-0}"
                 fi
-                if [ -e "$D/pulled" ]; then echo "${AFTER:-base}"; else echo "${BEFORE-base}"; fi
-                exit "${LS_RC:-0}" ;;
+                if [ -e "$D/pulled" ]; then
+                    echo "${AFTER:-base}"
+                    exit "${AFTER_LS_RC:-0}"
+                fi
+                echo "${BEFORE-base}" ;;
             rm) exit "${IMAGE_RC:-0}" ;;
         esac ;;
     container)
@@ -64,7 +85,7 @@ case "$1" in
             echo "base ${OWNER:-worktool} ${name#worktool-}"
         fi ;;
     inspect) [ "${ABSENT:-0}" = 0 ] || exit 1; echo base ;;
-    run) touch "$D/pulled"; echo created; exit "${CREATE_RC:-0}" ;;
+    run) touch "$D/pulled"; if [ "${CREATE_RC:-0}" = 0 ]; then echo created; fi; exit "${CREATE_RC:-0}" ;;
     rm)
         if [ -n "${SLOW_RM:-}" ]; then sleep 0.4; touch "$D/removed"; fi
         exit "${RM_RC:-0}" ;;
@@ -191,16 +212,20 @@ SH
     local mode
     for mode in existing fresh replaced failed unreadable; do
         : >"$D/calls"
-        export BEFORE="" AFTER=base IMAGE_RC=0 LS_RC=0
+        export BEFORE="" AFTER=base IMAGE_RC=0 AFTER_LS_RC=0
         case "$mode" in
             existing) BEFORE=base ;;
             replaced) AFTER=other ;;
             failed) IMAGE_RC=1 ;;
-            unreadable) LS_RC=1 ;;
+            unreadable) AFTER_LS_RC=1 ;;
         esac
         run just test remote "$ALIAS" unit
         case "$mode" in
             existing|fresh) assert_success ;;
+            unreadable)
+                assert_failure 1
+                assert_output --partial "cleanup failed to query Ubuntu image"
+                grep "^rm -fv worktool-" "$D/calls" ;;
             *) assert_failure ;;
         esac
         case "$mode" in
@@ -363,4 +388,51 @@ SH
     assert_output --partial 'inventory'
     run grep '^run ' "$D/calls"
     assert_failure 1
+}
+
+create_with_broken_pipe() {
+    CREATE_RC=8 ./script/test/test.sh --remote "$ALIAS" unit 2>&1 | :
+    return "${PIPESTATUS[0]}"
+}
+
+create_with_full_stderr() {
+    CREATE_RC=8 ./script/test/test.sh --remote "$ALIAS" unit 2>/dev/full
+}
+
+@test "remote cleans up failed creation when stderr fails with SIGPIPE" {
+    remote_shims
+    run create_with_broken_pipe
+    assert_failure 8
+    grep '^rm -fv worktool-' "$D/calls"
+}
+
+@test "remote cleans up failed creation when stderr fails with ENOSPC" {
+    remote_shims
+    run create_with_full_stderr
+    assert_failure 8
+    grep '^rm -fv worktool-' "$D/calls"
+}
+
+@test "remote leaves caller input untouched during probes and cleanup" {
+    remote_shims
+    run env CHECK_STDIN=1 just test remote "$ALIAS" unit <<<"caller input"
+    assert_success
+    [ ! -s "$D/consumed" ]
+}
+
+@test "remote disables forwarding on every SSH invocation" {
+    remote_shims
+    run env BEFORE= just test remote "$ALIAS" unit
+    assert_success
+    [ ! -e "$D/forwarding" ]
+}
+
+@test "remote help succeeds without an alias or SSH" {
+    local flag
+    for flag in --help -h; do
+        run just test remote "$flag"
+        assert_success
+        assert_output --partial 'test.sh --remote SSH_ALIAS'
+        [ ! -e "$D/contact" ]
+    done
 }
