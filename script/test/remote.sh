@@ -31,6 +31,9 @@ read -r id </proc/sys/kernel/random/uuid
 name=worktool-$id
 cleanup() {
     trap '' INT TERM HUP
+    if [[ -n ${client:-} ]]; then
+        if ! kill -TERM "$client" 2>/dev/null; then log_info "SSH already stopped"; fi
+    fi
     if [[ -n ${creating:-} ]]; then
         wait "$creating" || log_warn "creation interrupted"
     fi
@@ -49,10 +52,16 @@ cleanup() {
         remote 'docker image rm --no-prune ubuntu:24.04' >&2 || fail "image cleanup failed"
     fi
 }
+# A group TERM also reaches just, which forwards TERM to its child.
+# Ignore the duplicate before entering EXIT, not only inside cleanup.
+interrupt() {
+    trap '' INT TERM HUP
+    exit "$1"
+}
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+trap 'interrupt 130' INT
+trap 'interrupt 143' TERM
+trap 'interrupt 129' HUP
 # Let creation settle before EXIT looks for the runner, even on group INT.
 setsid ssh -T -- "$target" "docker run -d --privileged --name $name --label owner=worktool --label worktool.run=$id -v /var/lib/docker ubuntu:24.04 sleep infinity" >&2 &
 creating=$!
@@ -97,5 +106,9 @@ for arg in "$@"; do
     command+=" '${arg//\'/\'\\\'\'}'"
 done
 # wait is interruptible even when only the launcher receives the signal.
-ssh -T -- "$target" "$command" </dev/null &
-wait "$!"
+setsid ssh -T -- "$target" "$command" </dev/null &
+client=$!
+rc=0
+wait "$client" || rc=$?
+client=""
+exit "$rc"

@@ -128,4 +128,4 @@ accept-all *args:
 
 # Run the committed checkout in a disposable remote Docker environment.
 remote *args:
-    ./script/test/test.sh --remote "$@"
+    exec ./script/test/test.sh --remote "$@"
