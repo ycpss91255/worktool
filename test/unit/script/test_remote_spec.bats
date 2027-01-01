@@ -36,7 +36,7 @@ esac
 case "$*" in
     'cat /proc/loadavg') echo "${LOAD:-0.01} 0 0 1/1 1"; exit "${LOAD_RC:-0}" ;;
 esac
-exec sh -c "$*"
+exec /bin/sh -c "$*"
 SH
     cat >"$D/docker" <<'SH'
 #!/bin/bash
@@ -56,13 +56,16 @@ case "$1" in
         fi ;;
     inspect) [ "${ABSENT:-0}" = 0 ] || exit 1; echo base ;;
     run) touch "$D/pulled"; echo created; exit "${CREATE_RC:-0}" ;;
-    rm) exit "${RM_RC:-0}" ;;
+    rm)
+        if [ -n "${SLOW_RM:-}" ]; then sleep 0.4; touch "$D/removed"; fi
+        exit "${RM_RC:-0}" ;;
     exec)
         case "$*" in
             *" just test"*)
                 printf '%s\n' "$@" >"$D/argv"
                 echo 'ok 1 - live'
                 echo diagnostic >&2
+                if [ -n "${SLOW_RM:-}" ]; then touch "$D/ready"; exec sleep 10; fi
                 exit "${TEST_RC:-0}" ;;
             *bundle*) cat >"$D/head.bundle"; git clone -q "$D/head.bundle" "$D/clone" ;;
             *) cat >"$D/setup"; exit "${BOOT_RC:-0}" ;;
@@ -209,4 +212,44 @@ SH
     assert_output --partial 'ownership'
     run grep '^rm ' "$D/calls"
     assert_failure 1
+}
+
+@test "just waits for slow cleanup after process group TERM HUP and INT" {
+    remote_shims
+    # Alpine ash optimizes away the last command. Keep the recipe shell
+    # alive as dash does on the development host.
+    cat >"$D/sh" <<'SH'
+#!/bin/bash
+flags=$1
+line=$2
+shift 2
+exec /bin/sh "$flags" "$line; exit \$?" "$@"
+SH
+    chmod +x "$D/sh"
+    local signal
+    for signal in TERM HUP INT; do
+        run env SLOW_RM=1 GROUP_SIGNAL="$signal" node -e '
+            const fs = require("fs")
+            const {D, ALIAS, GROUP_SIGNAL} = process.env
+            const child = require("child_process").spawn("just", ["test","remote",ALIAS,"unit"],
+                {detached:true, stdio:"ignore"})
+            const timer = setInterval(() => {
+                if (!fs.existsSync(D+"/ready")) return
+                clearInterval(timer)
+                process.kill(-child.pid, "SIG"+GROUP_SIGNAL)
+            }, 10)
+            const deadline = setTimeout(() => { process.kill(-child.pid,"SIGKILL") }, 15000)
+            child.on("exit", (code, signal) => {
+                clearInterval(timer)
+                clearTimeout(deadline)
+                const removed = fs.existsSync(D+"/removed")
+                console.log({code,signal,removed})
+                process.exitCode = removed && (signal || code > 0) ? 0 : 1
+            })
+        '
+        assert_success
+        mv "$D/clone" "$D/$signal"
+        mv "$D/ready" "$D/$signal.ready"
+        mv "$D/removed" "$D/$signal.removed"
+    done
 }
