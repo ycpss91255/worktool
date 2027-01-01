@@ -27,6 +27,12 @@ remote_shims() {
 #!/bin/sh
 [ "$1" = -T ] && [ "$2" = -- ] && [ "$3" = "$ALIAS" ] || exit 98
 shift 3
+if [ -n "$CHECK_STDIN" ]; then
+    case "$*" in
+        "docker exec "*) ;;
+        *) cat >>"$D/consumed" ;;
+    esac
+fi
 if [ -n "$BLOCK" ] && echo "$*" | grep -q "$BLOCK"; then
     touch "$D/blocked"
     exec sleep 5
@@ -380,4 +386,11 @@ SH
     run env CREATE_RC=8 bash -c './script/test/test.sh --remote "$ALIAS" unit 2>/dev/full'
     assert_failure 8
     grep '^rm -fv worktool-' "$D/calls"
+}
+
+@test "remote leaves caller input untouched during probes and cleanup" {
+    remote_shims
+    run env CHECK_STDIN=1 just test remote "$ALIAS" unit <<<"caller input"
+    assert_success
+    [ ! -s "$D/consumed" ]
 }
