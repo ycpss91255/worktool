@@ -2423,6 +2423,24 @@ _apply_rejects_unrestorable_backup() {
     assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
 }
 
+@test "#1292: 5.1 reports a failed parent mtime restore and fails cleanup" {
+    touch -d '2001-01-01 01:01:01.123456789 +0000' -- "${HOME}/.config"
+    export REAL_TOUCH
+    REAL_TOUCH="$(type -P touch)"
+    cat >"${STUBS}/touch" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${*: -1}" == "${HOME}/.config" ]]; then exit 1; fi
+exec "${REAL_TOUCH}" "$@"
+STUB
+    chmod +x "${STUBS}/touch"
+    run "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_line 'cleanup-rc=1'
+    assert_output --partial "cannot restore directory mtime: ${HOME}/.config"
+    refute_output --partial 'record='
+}
+
 @test "#1232: 5.1 removes the host Herdr mount point and config root it created" {
     mv -- "${HOME}/.config" "${STATE}/initial-config"
     FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
