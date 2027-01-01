@@ -29,6 +29,7 @@ main() {
         printf 'token --user) is injected, or exit 1 when it is missing.\n'
         printf 'The worktree is mounted at the same path, the caller uid:gid is used, the host docker socket and\n'
         printf 'CODEX_HOME are mounted. The host needs docker, git, just and gh.\n'
+        printf 'The Unix socket comes from DOCKER_HOST or, when unset or empty, the current docker context.\n'
         printf 'codex always starts with --no-daemon (no pid-managed app-server in the\n'
         printf 'container), -s danger-full-access (bwrap cannot run in the container, so\n'
         printf 'the container is the sandbox) and -a on-request (the supervisor still\n'
@@ -48,19 +49,31 @@ main() {
     _image="${WORKTOOL_AGENT_IMAGE:-worktool-agent:local}"
     _codex_home="${CODEX_HOME:-${HOME}/.codex}"
     mkdir -p "${_codex_home}"
-    _docker_host="${DOCKER_HOST:-unix:///var/run/docker.sock}"
+    local _source=DOCKER_HOST
+    _docker_host="${DOCKER_HOST:-}"
+    if [[ -z "${_docker_host}" ]]; then
+        _source='docker context endpoint'
+        if ! _docker_host="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"; then
+            printf 'codex.sh: docker context inspect failed\n' >&2
+            return 1
+        fi
+        if [[ -z "${_docker_host}" ]]; then
+            printf 'codex.sh: docker context inspect returned an empty endpoint\n' >&2
+            return 1
+        fi
+    fi
     case "${_docker_host}" in
         unix://*) _sock="${_docker_host#unix://}" ;;
-        *) printf 'codex.sh: DOCKER_HOST must be a unix:// socket, got %s\n' "${_docker_host}" >&2; return 1 ;;
+        *) printf 'codex.sh: %s must be a unix:// socket, got %s\n' "${_source}" "${_docker_host}" >&2; return 1 ;;
     esac
     # Never let docker create the mount source: a missing path would become a
     # directory on the host (#1170).
     if [[ ! -e "${_sock}" ]]; then
-        printf 'codex.sh: docker socket %s does not exist (set DOCKER_HOST to a running engine socket)\n' "${_sock}" >&2
+        printf 'codex.sh: docker socket %s does not exist (from %s, set DOCKER_HOST to a running engine socket)\n' "${_sock}" "${_source}" >&2
         return 1
     fi
     if [[ ! -S "${_sock}" ]]; then
-        printf 'codex.sh: docker socket path %s is not a socket\n' "${_sock}" >&2
+        printf 'codex.sh: docker socket path %s is not a socket (from %s)\n' "${_sock}" "${_source}" >&2
         return 1
     fi
     # shellcheck source-path=SCRIPTDIR/../../lib
