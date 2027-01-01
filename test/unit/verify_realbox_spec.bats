@@ -2404,6 +2404,55 @@ _apply_rejects_unrestorable_backup() {
     [ -f "$(_backup_dir)/manifest" ]
 }
 
+@test "#1292: 5.1 restores the existing config directory mtime" {
+    local baseline='2001-01-01 01:01:01.123456789 +0000'
+    touch -d "${baseline}" -- "${HOME}/.config"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    [ ! -e "${HOME}/.config/herdr" ]
+    assert_equal "$(stat -c %y -- "${HOME}/.config")" "${baseline}"
+}
+
+@test "#1292: 5.1 restores HOME mtime when it creates the config root" {
+    local baseline='2001-01-01 01:01:01.123456789 +0000'
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
+    touch -d "${baseline}" -- "${HOME}"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    [ ! -e "${HOME}/.config" ]
+    assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
+}
+
+_run_51_with_bad_parent_touch() {
+    local real_touch
+    real_touch="$(type -P touch)"
+    touch -d '2001-01-01 01:01:01.123456789 +0000' -- "${HOME}/.config"
+    cat >"${STUBS}/touch" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${*: -1}" == "${HOME}/.config" ]]; then
+    if [[ "${TOUCH_FAULT}" == fail ]]; then exit 1; fi
+    exec "${REAL_TOUCH}" -d '2001-01-01 01:01:01.123456788 +0000' -- "${HOME}/.config"
+fi
+exec "${REAL_TOUCH}" "$@"
+STUB
+    chmod +x "${STUBS}/touch"
+    run env REAL_TOUCH="${real_touch}" TOUCH_FAULT="$1" "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    assert_line 'cleanup-rc=1'
+    refute_output --partial 'record='
+}
+
+@test "#1292: 5.1 reports a failed parent mtime restore and fails cleanup" {
+    _run_51_with_bad_parent_touch fail
+    assert_output --partial "cannot restore directory mtime: ${HOME}/.config"
+}
+
+@test "#1292: 5.1 rejects a successful restore off by one nanosecond" {
+    _run_51_with_bad_parent_touch mismatch
+    assert_output --partial "directory mtime mismatch: ${HOME}/.config"
+}
+
 @test "#1232: 5.1 removes the host Herdr mount point and config root it created" {
     mv -- "${HOME}/.config" "${STATE}/initial-config"
     FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1

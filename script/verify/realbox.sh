@@ -719,6 +719,8 @@ _on_exit() {
 # 5.1  real-machine bench
 # =============================================================================
 _51_W=""
+_51_PARENT=""
+_51_PARENT_MTIME=""
 _51_RUN_ID=""
 _51_PAYLOAD=""
 
@@ -743,6 +745,10 @@ _51_drop_owned_box() {
     }
 }
 
+_restore_parent_mtime() {
+    cfgbk_restore_dir_mtime "$1" "$2" && cfgbk_dir_mtime_ok "$1" "$2"
+}
+
 _51_cleanup() {
     local _crc=0
     if [[ -n "${_51_W}" ]]; then
@@ -759,7 +765,11 @@ _51_cleanup() {
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         _owned_box_home_cleanup "${_51_W}" || _crc=1
         _host_state_cleanup "${_51_W}" || _crc=1
-        _cleanup_host_herdr_mount "${_51_W}" || _crc=1
+        if ! _cleanup_host_herdr_mount "${_51_W}"; then
+            _crc=1
+        elif [[ -n "${_51_PARENT_MTIME}" ]]; then
+            _restore_parent_mtime "${_51_PARENT}" "${_51_PARENT_MTIME}" || _crc=1
+        fi
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
         rm -rf -- "${_51_W}" || _crc=1
@@ -862,6 +872,15 @@ _record_emit() {
     local _item="$1" _title="$2" _run_id="$3" _head="$4" _payload="$5" _host _tmp _path _dir
     _host="$(uname -sm)" || { guard_fail "uname failed"; return 1; }
     _dir="${RECORD_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/worktool/realbox-records}"
+    # On a fresh HOME the default record would undo mount cleanup by
+    # creating .local. Restore HOME before publishing a successful record.
+    if [[ ( "${_item}" == 5.1 || "${_item}" == 5.4 ) && ! -d "${HOME}/.config" &&
+        -z "${RECORD_DIR:-}" && -z "${XDG_STATE_HOME:-}" && ! -d "${HOME}/.local" ]]; then
+        local home_mtime
+        home_mtime="$(stat -L -c %y -- "${HOME}")" || return 1
+        mkdir -p -- "${HOME}/.local" || return 1
+        _restore_parent_mtime "${HOME}" "${home_mtime}" || return 1
+    fi
     if [[ "${_item}" == 5.4 ]]; then
         # Once the final verdict is published, there is no payload file to clean up.
         _path="$(realbox_record_write "${_dir}" "${_item}" "${_title}" "${COMMENT_TAG}" "${_run_id}" \
@@ -913,6 +932,13 @@ _51_body() {
     _51_RUN_ID="m3-51-${_stamp}-$$"
     _51_prepare_config || return 1
 
+    # Only the first existing parent survives removal of the mount chain.
+    if [[ ! -d "${HOME%/}/.config/herdr" ]]; then
+        _51_PARENT="${HOME%/}/.config"
+        [[ -d "${_51_PARENT}" ]] || _51_PARENT="${HOME}"
+        _51_PARENT_MTIME="$(stat -L -c %y -- "${_51_PARENT}")" || return 1
+    fi
+
     XDG_DATA_HOME="${_51_W}/data" XDG_CACHE_HOME="${_51_W}/cache" XDG_CONFIG_HOME="${_51_W}/config" \
         _assemble_owned_box "${_51_W}" >/dev/null || return 1
 
@@ -947,7 +973,7 @@ _51_body() {
 
 _51_require_tools() {
     guard_require distrobox just mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm rmdir find cmp git sha256sum mv id sleep stat
+        cat rm rmdir find cmp git sha256sum mv id sleep stat touch
 }
 
 # The commit this checkout measures, resolved before anything is created:
