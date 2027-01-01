@@ -28,6 +28,15 @@ remote "docker exec -i $name bash -seuo pipefail" >&2 <<'BOOT'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends docker.io docker-buildx git ca-certificates curl
+# Same pinned musl binaries as Dockerfile.test.
+case "$(uname -m)" in
+    x86_64) sum=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e ;;
+    aarch64) sum=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d ;;
+    *) exit 1 ;;
+esac
+curl -fsSL -o /tmp/just.tgz "https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-$(uname -m)-unknown-linux-musl.tar.gz"
+echo "$sum  /tmp/just.tgz" | sha256sum -c -
+tar xzf /tmp/just.tgz -C /usr/local/bin just
 id 1000 >/dev/null || useradd -m -u 1000 runner
 install -d -o 1000 /work
 dockerd --storage-driver=vfs >/tmp/docker.log 2>&1 </dev/null &
@@ -46,3 +55,11 @@ log_info "sending HEAD only; uncommitted changes are excluded"
 runner="docker exec -i -u 1000 -w /work $name"
 git bundle create - HEAD |
     remote "$runner bash -ec 'cat >/tmp/head.bundle && git clone /tmp/head.bundle .'" >&2
+
+# SSH passes a single command to the login shell. Escape embedded quotes
+# without relying on Bash-specific quoting in that shell.
+command="$runner just test"
+for arg in "$@"; do
+    command+=" '${arg//\'/\'\\\'\'}'"
+done
+remote "$command"
