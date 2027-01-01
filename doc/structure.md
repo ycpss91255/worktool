@@ -593,7 +593,8 @@ just test remote "$alias" unit test/unit/log_spec.bats --filter 'log'
 省略層級會執行完整的 `just test`。本機需有 Linux、Bash、Git、SSH 與 `setsid`。
 請只對受信任的 HEAD 和測試機使用。遠端需有相容 POSIX 的登入 shell、
 可讀的 `/proc/loadavg`、允許巢狀容器的 rootless Docker，以及下載套件與映像的網路。
-一分鐘平均負載達 1、有執行中的容器或查詢失敗都會在建立資源前停止。
+以遠端 `nproc` 查詢可用 CPU 數。一分鐘平均負載達 CPU 數的一半（例如 8 核達 4.00）、
+有執行中的容器、查詢失敗或 CPU 數無效，都會在建立資源前停止。
 
 測試在 `--privileged` 的 `ubuntu:24.04` 容器內執行。容器內安裝工具並啟動獨立的
 dockerd，以 uid 1000 還原 Git bundle 和執行測試，不沿用主機的高 uid。

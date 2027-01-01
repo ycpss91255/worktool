@@ -18,7 +18,10 @@ remote() {
 load=$(remote 'cat /proc/loadavg') || fail "cannot read /proc/loadavg"
 load=${load%% *}
 [[ $load =~ ^[0-9]+([.][0-9]+)?$ ]] || fail "invalid /proc/loadavg"
-(( 10#${load%%.*} < 1 )) || fail "busy: loadavg $load"
+cpus=$(remote nproc) || fail "cannot query remote CPU count"
+[[ $cpus =~ ^[1-9][0-9]*$ ]] || fail "invalid remote CPU count"
+LC_ALL=C awk -v load="$load" -v cpus="$cpus" 'BEGIN { exit !(2 * load < cpus) }' ||
+    fail "busy: loadavg $load on $cpus CPUs"
 active=$(remote 'docker ps -q') || fail "docker ps failed"
 [[ -z $active ]] || fail "busy: docker ps found running containers"
 
