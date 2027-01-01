@@ -41,3 +41,8 @@ done
 cat /tmp/docker.log
 exit 1
 BOOT
+
+log_info "sending HEAD only; uncommitted changes are excluded"
+runner="docker exec -i -u 1000 -w /work $name"
+git bundle create - HEAD |
+    remote "$runner bash -ec 'cat >/tmp/head.bundle && git clone /tmp/head.bundle .'" >&2
