@@ -267,9 +267,10 @@ worktree 的新版留言 hook 被載入；不能只憑 PreToolUse 事件存在�
 docker 容器內（`dockerfile/Dockerfile.agent`，host 只需 docker、git、just；
 repo hooks 要的 jq 在容器內，host 不必有，#1163）。容器以相同路徑掛載
 worktree（與連結 worktree 所屬的主 clone .git），以呼叫者的 uid:gid 執行，
-掛載 host 的 docker socket（`DOCKER_HOST`，預設 `/var/run/docker.sock`；
-docker-outside-of-docker，容器內 `just test` 啟動的測試容器由 host 的
-docker 管理），並掛載 CODEX_HOME（預設 `~/.codex`）沿用登入狀態與 hooks 信任設定。
+掛載 host 的 docker socket 與 CODEX_HOME（預設 `~/.codex`）以沿用登入狀態與 hooks 信任設定。
+容器內 `just test` 啟動的測試容器由 host 的 docker 管理（docker-outside-of-docker）。
+啟動時優先使用 `DOCKER_HOST`，未設或為空時用 `docker context inspect` 讀取目前 context 的 Unix socket。
+查詢失敗、回傳空值或非 `unix://` 時以 exit 1 停止。容器以相同路徑掛載 socket，並將該 endpoint 設為 `DOCKER_HOST`。
 呼叫者的 GitHub token 四種（`GH_TOKEN`、`GITHUB_TOKEN` 與兩個 enterprise 版）與 gh 設定都不傳入容器，使用 `.agents/state/` 下的空 HOME、
 GH_CONFIG_DIR 與 XDG_CONFIG_HOME，退出刪除暫存目錄。codex 改用自己的唯讀帳號 `ycpss91256-agent`（`WORKTOOL_CODEX_GH_USER` 可改，#1164）：
 host 以 `gh auth token --user` 取 token，寫成 0600 的 `hosts.yml` 放進 scratch 的 GH_CONFIG_DIR（codex 會濾掉名稱含 TOKEN 的環境變數，所以不用環境變數）；

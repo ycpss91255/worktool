@@ -29,6 +29,7 @@ main() {
         printf 'token --user) is injected, or exit 1 when it is missing.\n'
         printf 'The worktree is mounted at the same path, the caller uid:gid is used, the host docker socket and\n'
         printf 'CODEX_HOME are mounted. The host needs docker, git, just and gh.\n'
+        printf 'The Unix socket comes from DOCKER_HOST or, when unset or empty, the current docker context.\n'
         printf 'codex always starts with --no-daemon (no pid-managed app-server in the\n'
         printf 'container), -s danger-full-access (bwrap cannot run in the container, so\n'
         printf 'the container is the sandbox) and -a on-request (the supervisor still\n'
