@@ -34,11 +34,27 @@ echo "$*" >>"$D/calls"
 case "$1" in
     ps) echo "${ACTIVE:-}"; exit "${PS_RC:-0}" ;;
     run) echo created ;;
-    exec) cat >"$D/setup"; exit "${BOOT_RC:-0}" ;;
+    exec)
+        case "$*" in
+            *bundle*) cat >"$D/head.bundle"; git clone -q "$D/head.bundle" "$D/clone" ;;
+            *) cat >"$D/setup"; exit "${BOOT_RC:-0}" ;;
+        esac ;;
     *) exit 88 ;;
 esac
 SH
     chmod +x "$D/docker"
+    mkdir -p "$D/repo/script/test" "$D/repo/lib"
+    cp justfile "$D/repo/"
+    cp script/test/{test.sh,remote.sh,justfile.test} "$D/repo/script/test/"
+    cp lib/log.sh "$D/repo/lib/"
+    cd "$D/repo"
+    git init -q
+    for value in base tip; do
+        echo "$value" >tracked
+        git add tracked
+        git -c user.name=test -c user.email=test commit -qm "$value"
+    done
+    echo dirty >tracked
     export ALIAS="$RANDOM"
 }
 
@@ -64,4 +80,14 @@ SH
     grep '1000' "$D/setup"
     run env BOOT_RC=42 just test remote "$ALIAS" unit
     assert_failure
+}
+
+@test "remote delivers HEAD history and warns about uncommitted changes" {
+    remote_shims
+    run --separate-stderr just test remote "$ALIAS" unit
+    assert_success
+    [[ "$stderr" == *HEAD*uncommitted* ]]
+    assert_equal "$(git -C "$D/clone" rev-parse HEAD)" "$(git rev-parse HEAD)"
+    assert_equal "$(git -C "$D/clone" show HEAD^:tracked)" base
+    assert_equal "$(cat "$D/clone/tracked")" tip
 }
