@@ -818,6 +818,8 @@ EOF
 _usage() {
     cat >&2 <<'EOF'
 Usage: test.sh [OPTION...]
+       test.sh --remote SSH_ALIAS [RECIPE [ARGS...]]
+Remote mode runs just test from committed HEAD only. See doc/structure.md.
 Run the worktool self-test. Everything runs inside Docker; the host only
 needs Docker with Buildx. With no option, every step below runs in this order and the
 run stops at the first failure:
@@ -1499,6 +1501,12 @@ _parse_test_args() {
 }
 
 main() {
+    if [[ ${1:-} == --remote && ( -z ${2:-} || $2 == -* ) ]]; then
+        _usage_error "--remote requires an SSH alias"
+    elif [[ ${1:-} == --remote ]]; then
+        shift
+        exec bash "$SCRIPT_DIR/remote.sh" "$@"
+    fi
     _steps=() _paths=() _ci="" _step="" _help=0 _filter="" _tier="" _shard=""
     _shard_plan="" _shard_out=""
     _changed=0 _base="origin/main" _base_set=0

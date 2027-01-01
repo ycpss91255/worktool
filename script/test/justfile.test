@@ -125,3 +125,7 @@ publish *args:
 # Run every non-real-machine acceptance group (args: --list, --help).
 accept-all *args:
     ./script/verify/all.sh "$@"
+
+# Run the committed checkout in a disposable remote Docker environment.
+remote *args:
+    exec ./script/test/test.sh --remote "$@"
