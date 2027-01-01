@@ -38,6 +38,7 @@ case "$*" in
         fi ;;
 esac
 case "$*" in
+    nproc) echo "${CPUS-8}"; exit "${CPU_RC:-0}" ;;
     'cat /proc/loadavg') echo "${LOAD:-0.01} 0 0 1/1 1"; exit "${LOAD_RC:-0}" ;;
 esac
 exec /bin/sh -c "$*"
@@ -286,4 +287,20 @@ SH
         grep '^rm -fv worktool-' "$D/calls"
         mv "$D/blocked" "$D/$phase.done"
     done
+}
+
+@test "remote rejects load at half the available CPUs and invalid CPU probes" {
+    remote_shims
+    run env CPUS=8 LOAD=1.00 just test remote "$ALIAS" unit
+    assert_success
+    : >"$D/calls"
+    local probe
+    for probe in CPUS=0 CPUS=bad CPUS= CPU_RC=1 LOAD=4.00; do
+        run env CPUS=8 "$probe" just test remote "$ALIAS" unit
+        assert_failure 1
+        assert_output --regexp 'CPU|loadavg'
+    done
+    run env CPUS=3 LOAD=1.50 just test remote "$ALIAS" unit
+    assert_failure 1
+    [ ! -s "$D/calls" ]
 }
