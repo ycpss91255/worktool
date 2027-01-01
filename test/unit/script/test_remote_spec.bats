@@ -36,6 +36,11 @@ case "$1" in
     run) echo created ;;
     exec)
         case "$*" in
+            *" just test"*)
+                printf '%s\n' "$@" >"$D/argv"
+                echo 'ok 1 - live'
+                echo diagnostic >&2
+                exit "${TEST_RC:-0}" ;;
             *bundle*) cat >"$D/head.bundle"; git clone -q "$D/head.bundle" "$D/clone" ;;
             *) cat >"$D/setup"; exit "${BOOT_RC:-0}" ;;
         esac ;;
@@ -90,4 +95,16 @@ SH
     assert_equal "$(git -C "$D/clone" rev-parse HEAD)" "$(git rev-parse HEAD)"
     assert_equal "$(git -C "$D/clone" show HEAD^:tracked)" base
     assert_equal "$(cat "$D/clone/tracked")" tip
+}
+
+@test "remote streams just test as uid 1000 with literal arguments and exact status" {
+    remote_shims
+    local pattern="a ' * \$(touch $D/leak) ;"
+    run --separate-stderr env TEST_RC=17 just test remote "$ALIAS" unit 'a b.bats' --filter "$pattern"
+    assert_failure 17
+    assert_output 'ok 1 - live'
+    [[ "$stderr" == *diagnostic* ]]
+    [ ! -e "$D/leak" ]
+    grep -F 'exec -i -u 1000' "$D/calls"
+    assert_equal "$(tail -5 "$D/argv")" "$(printf '%s\n' test unit 'a b.bats' --filter "$pattern")"
 }
