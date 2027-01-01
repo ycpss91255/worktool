@@ -252,6 +252,16 @@ STUB
     assert_equal "$(stat -c %y -- "${HOME}/.config")" "${baseline}"
 }
 
+@test "#1292: 5.4 preserves a fresh HOME mtime through matrix record publication" {
+    local baseline='2001-01-01 01:01:01.123456789 +0000'
+    touch -d "${baseline}" -- "${HOME}"
+    run "${REALBOX}" --allow-real-box 5.4
+    assert_success
+    assert_line 'interrupt-matrix: PASS (6/6)'
+    [ ! -e "${HOME}/.config" ]
+    assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
+}
+
 @test "5.4: all six event-driven interrupts pass with nonzero interrupted assemble" {
     _matrix_response_clock
     export MATRIX_HERDR_SOCKET=1 DBX_CONTAINER_MANAGER=docker
