@@ -304,3 +304,22 @@ SH
     assert_failure 1
     [ ! -s "$D/calls" ]
 }
+
+@test "remote accepts load 1.62 on eight CPUs when awk reserves load" {
+    remote_shims
+    REAL_AWK=$(command -v awk)
+    export REAL_AWK
+    cat >"$D/awk" <<'SH'
+#!/bin/sh
+case " $* " in
+    *" -v load="*)
+        echo "awk: fatal: cannot use gawk builtin \`load' as variable name" >&2
+        exit 2 ;;
+esac
+exec "$REAL_AWK" "$@"
+SH
+    chmod +x "$D/awk"
+    run env CPUS=8 LOAD=1.62 just test remote "$ALIAS" unit
+    assert_success
+    assert_output --partial 'ok 1 - live'
+}
