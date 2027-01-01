@@ -72,7 +72,10 @@ case "$1" in
                 echo diagnostic >&2
                 if [ -n "${SLOW_RM:-}" ]; then touch "$D/ready"; exec sleep 10; fi
                 exit "${TEST_RC:-0}" ;;
-            *bundle*) cat >"$D/head.bundle"; git clone -q "$D/head.bundle" "$D/clone" ;;
+            *bundle*)
+                mkdir "$D/clone" && cd "$D/clone" || exit 1
+                command=${!#}
+                exec bash -ec "${command//\/tmp\/head.bundle/$D/head.bundle}" ;;
             *) cat >"$D/setup"; exit "${BOOT_RC:-0}" ;;
         esac ;;
     *) exit 88 ;;
@@ -322,4 +325,17 @@ SH
     run env CPUS=8 LOAD=1.62 just test remote "$ALIAS" unit
     assert_success
     assert_output --partial 'ok 1 - live'
+}
+
+@test "absolute remote entry sends and reports the script checkout HEAD from another repo" {
+    remote_shims
+    local expected
+    expected=$(git rev-parse HEAD)
+    git init -q "$D/other"
+    cd "$D/other" || return 1
+    git -c user.name=test -c user.email=test commit -qm other --allow-empty
+    run --separate-stderr "$D/repo/script/test/test.sh" --remote "$ALIAS" unit
+    assert_success
+    assert_equal "$(git -C "$D/clone" rev-parse HEAD)" "$expected"
+    [[ "${stderr:-}" == *"HEAD=$expected"* ]]
 }
