@@ -2423,6 +2423,29 @@ _apply_rejects_unrestorable_backup() {
     assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
 }
 
+_assert_51_record_preserves_home_mtime() {
+    local baseline='2001-01-01 01:01:01.123456789 +0000'
+    [ ! -e "${HOME}/.local" ]
+    touch -d "${baseline}" -- "${HOME}"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    local records=("$(_record_dir)"/m3-51-*.record)
+    [ -f "${records[0]}" ]
+    assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
+}
+
+@test "#1297: 5.1 preserves HOME mtime when the default record creates .local alongside .config" {
+    unset XDG_STATE_HOME
+    [ -d "${HOME}/.config" ]
+    _assert_51_record_preserves_home_mtime
+}
+
+@test "#1297: 5.1 preserves fresh HOME mtime with explicit XDG_STATE_HOME under .local" {
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
+    export XDG_STATE_HOME="${HOME}/.local/state"
+    _assert_51_record_preserves_home_mtime
+}
+
 _run_51_with_bad_parent_touch() {
     local real_touch
     real_touch="$(type -P touch)"
