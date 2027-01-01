@@ -32,6 +32,7 @@ active=$(remote 'docker ps -q') || fail "docker ps failed"
 image_id() {
     remote 'docker image ls --no-trunc -q ubuntu:24.04'
 }
+inventory=$(remote 'docker image ls -a --no-trunc -q') || fail "cannot query image inventory"
 before=$(image_id) || fail "cannot query Ubuntu image"
 
 read -r id </proc/sys/kernel/random/uuid
@@ -44,7 +45,7 @@ cleanup() {
     if [[ -n ${creating:-} ]]; then
         wait "$creating" || log_warn "creation interrupted"
     fi
-    local record used="" current
+    local record used="" current prior
     record=$(remote "docker container ls -a --filter 'name=^/$name$' --format '{{.Image}} {{.Label \"owner\"}} {{.Label \"worktool.run\"}}'") ||
         fail "cleanup failed to query $name"
     if [[ -n $record ]]; then
@@ -56,6 +57,13 @@ cleanup() {
         current=$(image_id) || fail "cleanup failed to query Ubuntu image"
         [[ -n $current ]] || return 0
         [[ -z $used || $current == "$used" ]] || fail "cleanup failed: Ubuntu tag changed"
+        # With no container after a failed create, only the tag identifies the image.
+        while IFS= read -r prior; do
+            if [[ $prior == "$current" ]]; then
+                log_warn "keeping ubuntu:24.04 to protect pre-existing image $current"
+                return 0
+            fi
+        done <<<"$inventory"
         remote 'docker image rm --no-prune ubuntu:24.04' >&2 || fail "image cleanup failed"
     fi
 }
