@@ -33,12 +33,18 @@ cleanup() {
     if [[ -n ${creating:-} ]]; then
         wait "$creating" || log_warn "creation interrupted"
     fi
-    local used current
-    used=$(remote "docker inspect --format '{{.Image}}' $name") || fail "cleanup failed to inspect $name"
-    remote "docker rm -fv $name" >&2 || fail "cleanup failed for $name"
+    local record used="" current
+    record=$(remote "docker container ls -a --filter 'name=^/$name$' --format '{{.Image}} {{.Label \"owner\"}} {{.Label \"worktool.run\"}}'") ||
+        fail "cleanup failed to query $name"
+    if [[ -n $record ]]; then
+        [[ ${record#* } == "worktool $id" ]] || fail "cleanup refused: ownership mismatch for $name"
+        used=$(remote "docker inspect --format '{{.Image}}' $name") || fail "cleanup failed to inspect $name"
+        remote "docker rm -fv $name" >&2 || fail "cleanup failed for $name"
+    fi
     if [[ -z $before ]]; then
         current=$(image_id) || fail "cleanup failed to query Ubuntu image"
-        [[ $current == "${used%% *}" ]] || fail "cleanup failed: Ubuntu tag changed"
+        [[ -n $current ]] || return 0
+        [[ -z $used || $current == "$used" ]] || fail "cleanup failed: Ubuntu tag changed"
         remote 'docker image rm --no-prune ubuntu:24.04' >&2 || fail "image cleanup failed"
     fi
 }
