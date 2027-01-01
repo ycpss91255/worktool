@@ -2468,6 +2468,18 @@ _assert_51_record_preserves_home_mtime() {
     [ -f "${records[0]}" ]
 }
 
+@test "#1305: 5.1 reports an unresolved record directory without publishing" {
+    unset XDG_STATE_HOME
+    local dir
+    dir="$(_record_dir)"
+    SHIM_READLINK_ON="-m -- ${dir}" SHIM_READLINK_RC=7 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    refute_output --partial 'record='
+    [ ! -e "${dir}" ]
+    [[ "${stderr}" == *"record: cannot resolve ${dir}"* ]]
+}
+
 _run_51_with_bad_parent_touch() {
     local real_touch
     real_touch="$(type -P touch)"
