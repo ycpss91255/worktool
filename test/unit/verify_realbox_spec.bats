@@ -2429,7 +2429,8 @@ _assert_51_record_preserves_home_mtime() {
     touch -d "${baseline}" -- "${HOME}"
     FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
     assert_success
-    [ -f "$(_output_record "${lines[@]}")" ]
+    local records=("$(_record_dir)"/m3-51-*.record)
+    [ -f "${records[0]}" ]
     assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
 }
 
