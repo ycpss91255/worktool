@@ -453,10 +453,18 @@ _cfgbk_restore_missing_parents() {
     return "${_bad}"
 }
 
+cfgbk_restore_dir_mtime() {
+    local got
+    got="$(stat -L -c %y -- "$1")" || return 1
+    if [[ "${got}" != "$2" ]]; then
+        touch -d "$2" -- "$1"
+    fi
+}
+
 # Called after all file restores: deleting a new directory can also change
 # an existing ancestor. A failed timestamp restore must fail restore-ok.
 cfgbk_restore_dirs() {
-    local _p _mtime _got _bad=0
+    local _p _mtime _bad=0
     _cfgbk_restore_missing_parents || _bad=1
     [[ -s "${CFGBK_B}/directories" ]] \
         || { guard_fail "directory mtime backup missing"; return 1; }
@@ -465,11 +473,8 @@ cfgbk_restore_dirs() {
             || { guard_fail "incomplete directory mtime backup"; return 1; }
         [[ -d "${_p}" ]] \
             || { guard_fail "backed-up directory ${_p} is missing"; return 1; }
-        _got="$(stat -L -c %y -- "${_p}")" || return 1
-        if [[ "${_got}" != "${_mtime}" ]]; then
-            touch -d "${_mtime}" -- "${_p}" \
-                || { guard_fail "cannot restore directory mtime: ${_p}"; return 1; }
-        fi
+        cfgbk_restore_dir_mtime "${_p}" "${_mtime}" \
+            || { guard_fail "cannot restore directory mtime: ${_p}"; return 1; }
     done <"${CFGBK_B}/directories"
     [[ -z "${_p}" ]] || { guard_fail "incomplete directory mtime backup"; return 1; }
     cfgbk_dirs_ok || _bad=1
