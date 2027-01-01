@@ -394,7 +394,7 @@ prereq-ok
       ```bash
       grep -c '通用介面\|ADR-0000001' doc/design.md README.md
       ```
-  - [ ] 6.1 manifest.md 有引號規則、驗證邊界、固定版本(1.8.2.5 / 29.8.0)、host 只留 runner 映像
+  - [ ] 6.1 manifest.md 有引號規則、驗證邊界、固定版本(1.8.2.5 / 29.8.0)、本機自動清理 runner 映像
     - 預期看到資訊
       輸出類型：動態示例；數量、名稱及版本依實際查詢，明列的條件與結束碼為固定判準。
       ```text
@@ -565,7 +565,7 @@ prereq-ok
 
 執行 `just test accept-all` 依序驗證 ui、gate、setup、diagram 與 evidence；任一群組失敗即停止並列出已通過和未執行的群組。全部通過回 0，失敗回 1，無法驗證或結果未定回 3。群組不可用時會印 `UNAVAILABLE (rc=3)`，總結仍印 `VERDICT FAIL`，請一併轉錄 exit 3。此指令不執行需使用實機的 realbox。`just --list test` 列出測試與驗收動詞，不執行驗證。
 
-要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 建置 `worktool-verify:local`。在本機 shell 將具備 GitHub 證據查詢權限的唯讀 token 設為 `GH_TOKEN` 並匯出（`export GH_TOKEN`），再執行 `just test verify-all`。依 [CI job 驗收追蹤](workflow.md#ci-job-驗收追蹤363)，容器透過 `GH_TOKEN` 進行唯讀證據查詢，因此即使本機的 `gh` 已登入，也需要匯出此變數。
+要在本機重現 CI 的 `verify-all`，先執行 `just test verify-env` 驗證環境。兩個入口各自建置及清理本輪驗收映像，無須保留前一次的 tag。在本機 shell 將具備 GitHub 證據查詢權限的唯讀 token 設為 `GH_TOKEN` 並匯出（`export GH_TOKEN`），再執行 `just test verify-all`。依 [CI job 驗收追蹤](workflow.md#ci-job-驗收追蹤363)，容器透過 `GH_TOKEN` 進行唯讀證據查詢，因此即使本機的 `gh` 已登入，也需要匯出此變數。
 
 `just test verify-all` 與 CI 使用同一個入口，在該映像內執行 `just test accept-all`，checkout 在容器內外使用同一絕對路徑。從 linked worktree 執行時，另以唯讀方式掛載 `git rev-parse --path-format=absolute --git-common-dir` 取得的目錄；取不到時明確失敗，不啟動容器。一般 clone 不多掛任何東西。
 

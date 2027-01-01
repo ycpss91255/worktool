@@ -9,6 +9,8 @@ setup() {
     export FAKE_DOCKER_CALLS="${BATS_TEST_TMPDIR}/docker.calls"
     mkdir -p "${TEMP_REPO}/script/test" "${TEMP_REPO}/test/unit" "${FAKE_BIN}"
     cp "${REPO_ROOT}/script/test/test.sh" "${TEMP_REPO}/script/test/test.sh"
+    mkdir -p "${TEMP_REPO}/lib"
+    cp "${REPO_ROOT}/lib/docker_run.sh" "${REPO_ROOT}/lib/log.sh" "${TEMP_REPO}/lib/"
     chmod +x "${TEMP_REPO}/script/test/test.sh"
     cat >"${FAKE_BIN}/docker" <<'EOF'
 #!/usr/bin/env bash

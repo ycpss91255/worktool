@@ -94,6 +94,10 @@ if [[ -n "${WORKTOOL_TEST_RUN_ID:-}" ]]; then
     TEST_RUN_LABEL=(--label "worktool.verify-run=${WORKTOOL_TEST_RUN_ID}")
 fi
 
+if [[ -n "${WORKTOOL_VERIFY_PARENT:-}" ]]; then
+    TEST_RUN_LABEL+=(--label "worktool.parent=$WORKTOOL_VERIFY_PARENT")
+fi
+
 # Docker-in-docker runner for the real-engine system group (built on demand;
 # never shared with the other gates, since it is the only --privileged one).
 SYSTEM_REAL_IMAGE="${SYSTEM_REAL_IMAGE:-worktool-system-real:local}"
@@ -288,12 +292,12 @@ _check_required_specs() {
 
 # Build the test image unless CI prebuilt it (TEST_IMAGE_PREBUILT=1).
 _ensure_image() {
-    if [[ "${TEST_IMAGE_PREBUILT:-}" == "1" ]]; then
+    if [[ "${TEST_IMAGE_PREBUILT:-}" == "1" || "$TEST_IMAGE" != worktool-test:local ]]; then
         _info "using prebuilt image ${TEST_IMAGE}"
         return 0
     fi
-    _info "building test image ${TEST_IMAGE}"
-    docker build -t "${TEST_IMAGE}" -f "${DOCKERFILE}" "${REPO_ROOT}" \
+    _info "preparing test image ${TEST_IMAGE}"
+    docker_shared_image "${TEST_IMAGE}" "${DOCKERFILE}" "${REPO_ROOT}" \
         || _die "docker build failed"
 }
 
@@ -335,7 +339,7 @@ _run_in_container() {
             || _die "cannot resolve Git common directory"
         _git_mount=(-v "${_git_spec}")
     fi
-    docker run --rm "${TEST_RUN_LABEL[@]}" -e WORKTOOL_TEST_JOBS -e WORKTOOL_STRESS -e WORKTOOL_TEST_REPORT_DIR -e WORKTOOL_SHARD_WEIGHTS -e WORKTOOL_FULL_CHECK "${_layout_env[@]}" \
+    docker_client run --rm "${TEST_RUN_LABEL[@]}" -e WORKTOOL_TEST_JOBS -e WORKTOOL_STRESS -e WORKTOOL_TEST_REPORT_DIR -e WORKTOOL_SHARD_WEIGHTS -e WORKTOOL_FULL_CHECK "${_layout_env[@]}" \
         -v "${REPO_ROOT}:/source" "${_git_mount[@]}" \
         -w /source \
         "${TEST_IMAGE}" \
@@ -350,15 +354,18 @@ _run_in_container() {
 # prebuilt test-image artifact; its Dockerfile is self-contained), unless
 # CI already loaded it from its buildx cache (GHOSTTY_IMAGE_PREBUILT=1).
 _ensure_ghostty_image() {
-    if [[ "${GHOSTTY_IMAGE_PREBUILT:-}" == "1" ]]; then
+    if [[ "${GHOSTTY_IMAGE_PREBUILT:-}" == "1" || "$GHOSTTY_IMAGE" != worktool-ghostty:local ]]; then
         _info "using prebuilt ghostty image ${GHOSTTY_IMAGE}"
         return 0
     fi
+    docker_run_begin || _die "cannot create worktool builder"
+    GHOSTTY_IMAGE="worktool-ghostty:${WT_TAG}"
+    WT_IMAGES+=("$GHOSTTY_IMAGE")
     _info "building ghostty image ${GHOSTTY_IMAGE}"
     # APT_MIRROR (issue #843): the Ubuntu mirror CI names; empty = the
     # image's own sources. Same knob as the CI image builds.
-    docker build --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
-        -t "${GHOSTTY_IMAGE}" -f "${GHOSTTY_DOCKERFILE}" "${REPO_ROOT}" \
+    docker_client build --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
+        --builder "$WT_BUILDER" --load -t "${GHOSTTY_IMAGE}" -f "${GHOSTTY_DOCKERFILE}" "${REPO_ROOT}" \
         || _die "docker build of the ghostty image failed"
 }
 
@@ -371,7 +378,7 @@ _run_ghostty_in_container() {
     _ensure_ghostty_image
     _info "running --ci-integration-ghostty in ${GHOSTTY_IMAGE}"
     _host_state_dir
-    docker run --rm "${TEST_RUN_LABEL[@]}" \
+    docker_client run --rm "${TEST_RUN_LABEL[@]}" \
         -v "${REPO_ROOT}:/source" \
         -w /source \
         "${GHOSTTY_IMAGE}" \
@@ -382,13 +389,16 @@ _run_ghostty_in_container() {
 # test-image artifact; its Dockerfile is self-contained), unless CI already
 # loaded it from its buildx cache (SYSTEM_REAL_IMAGE_PREBUILT=1).
 _ensure_system_real_image() {
-    if [[ "${SYSTEM_REAL_IMAGE_PREBUILT:-}" == "1" ]]; then
+    if [[ "${SYSTEM_REAL_IMAGE_PREBUILT:-}" == "1" || "$SYSTEM_REAL_IMAGE" != worktool-system-real:local ]]; then
         _info "using prebuilt system-real runner image ${SYSTEM_REAL_IMAGE}"
         return 0
     fi
+    docker_run_begin || _die "cannot create worktool builder"
+    SYSTEM_REAL_IMAGE="worktool-system-real:${WT_TAG}"
+    WT_IMAGES+=("$SYSTEM_REAL_IMAGE")
     _info "building system-real runner image ${SYSTEM_REAL_IMAGE}"
-    docker build --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
-        -t "${SYSTEM_REAL_IMAGE}" -f "${SYSTEM_REAL_DOCKERFILE}" "${REPO_ROOT}" \
+    docker_client build --build-arg "APT_MIRROR=${WORKTOOL_APT_MIRROR:-}" \
+        --builder "$WT_BUILDER" --load -t "${SYSTEM_REAL_IMAGE}" -f "${SYSTEM_REAL_DOCKERFILE}" "${REPO_ROOT}" \
         || _die "docker build of the system-real runner failed"
 }
 
@@ -416,7 +426,7 @@ _run_system_real_in_runner() {
         _apt_cache=(-e "WORKTOOL_APT_ARCHIVES=${APT_ARCHIVES_IN_RUNNER}"
             -v "${WORKTOOL_APT_CACHE_DIR}:${APT_ARCHIVES_IN_RUNNER}")
     fi
-    docker run --rm "${TEST_RUN_LABEL[@]}" --privileged -e CI -e WORKTOOL_APT_MIRROR "${_apt_cache[@]}" \
+    docker_client run --rm "${TEST_RUN_LABEL[@]}" --privileged -e CI -e WORKTOOL_APT_MIRROR "${_apt_cache[@]}" \
         -v "${REPO_ROOT}:/source" \
         -w /source \
         "${SYSTEM_REAL_IMAGE}" \
@@ -773,7 +783,7 @@ _run_system_real() { _run_bats_tier system-real "" -- "${SYSTEM_REAL_SPEC}"; }
 _usage_environment() {
     cat >&2 <<'EOF'
 Environment:
-  TEST_IMAGE             test image tag (default worktool-test:local)
+  TEST_IMAGE             prebuilt override (shared default worktool-test:local)
   WORKTOOL_STRESS=1      run opt-in CPU repro cases (otherwise may skip in unit)
   TEST_IMAGE_PREBUILT=1  skip the test image build (CI loads a prebuilt one)
   WORKTOOL_TEST_JOBS     bats cases to run in parallel, across and within
@@ -785,7 +795,7 @@ Environment:
                          trailing " # in N ms" timing suffix. TAP plan, status
                          and skip checks are unchanged (default: none)
   WORKTOOL_TEST_RUN_ID   label test containers with worktool.verify-run=<id>
-  SYSTEM_REAL_IMAGE      DinD runner image tag (default worktool-system-real:local)
+  SYSTEM_REAL_IMAGE      prebuilt override (CI default worktool-system-real:local)
   SYSTEM_REAL_IMAGE_PREBUILT=1
                          skip the DinD runner build (CI loads a cached one)
   WORKTOOL_SHARD_WEIGHTS repo-relative "<tier>/<spec><TAB><ms>" weights (and
@@ -794,7 +804,7 @@ Environment:
   WORKTOOL_FULL_CHECK=1  the complete check after a merge into main: specs
                          that keep a cheap PR mode run in full (passed into
                          the test container; default: unset, the PR mode)
-  GHOSTTY_IMAGE          ghostty image tag (default worktool-ghostty:local)
+  GHOSTTY_IMAGE          prebuilt override (CI default worktool-ghostty:local)
   GHOSTTY_IMAGE_PREBUILT=1
                          skip the ghostty image build (CI loads a cached one)
   WORKTOOL_APT_CACHE_DIR host dir (absolute) the real-engine box keeps its
@@ -809,13 +819,13 @@ _usage() {
     cat >&2 <<'EOF'
 Usage: test.sh [OPTION...]
 Run the worktool self-test. Everything runs inside Docker; the host only
-needs docker. With no option, every step below runs in this order and the
+needs Docker with Buildx. With no option, every step below runs in this order and the
 run stops at the first failure:
 
   lint, unit, matrix, integration, system, acceptance, system-real
 Options (each selects one step; several may be given and run in the order
 given):
-  --build         (Re)build the test image (worktool-test:local).
+  --build         Ensure the shared test image is current (worktool-test:local).
   --lint          ShellCheck over every *.sh and *.bats, in the container.
   --guards        Run the shared repository-wide unit guard specs.
   --changed [--base REF]
@@ -1542,6 +1552,18 @@ main() {
     if [[ "${_help}" -eq 1 ]]; then
         _usage
         return 0
+    fi
+    if [[ -z "${_ci}" ]]; then
+        # shellcheck source-path=SCRIPTDIR/../../lib
+        # shellcheck source=log.sh
+        source "${REPO_ROOT}/lib/log.sh"
+        # shellcheck source-path=SCRIPTDIR/../../lib
+        # shellcheck source=docker_run.sh
+        source "${REPO_ROOT}/lib/docker_run.sh"
+        docker_session "$REPO_ROOT"
+        if [[ -n "${WORKTOOL_VERIFY_DOCKER_MARKER:-}" ]]; then
+            touch "$WORKTOOL_VERIFY_DOCKER_MARKER"
+        fi
     fi
     if [[ "${_changed}" -eq 1 ]]; then
         _run_changed "${_base}"

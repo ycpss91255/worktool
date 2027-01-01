@@ -44,6 +44,7 @@ setup() {
         "${RUNNER_REPO}/script/test/"
     cp "${REPO_ROOT}/justfile" "${RUNNER_REPO}/justfile"
     cp -R "${REPO_ROOT}/lib" "${RUNNER_REPO}/lib"
+    cp -R "${REPO_ROOT}/dockerfile" "${RUNNER_REPO}/dockerfile"
     cp "${REPO_ROOT}/test/helper/common.bash" "${RUNNER_REPO}/test/helper/"
     cp "${REPO_ROOT}/test/unit/test_sh_spec.bats" "${REPO_ROOT}/test/unit/ci_gate_spec.bats" \
         "${RUNNER_REPO}/test/unit/"
@@ -306,7 +307,7 @@ EVERYTHING_IN_ORDER="$(printf '%s\n' \
     run cat "${FAKE_DOCKER_CALLS}"
     assert_line --regexp '^docker build .*Dockerfile\.ghostty'
     # The ghostty group is a plain container: no daemon, no extra privilege.
-    assert_line --regexp '^docker run --rm -v .*:/source -w /source worktool-ghostty:local \./script/test/test\.sh --ci-integration-ghostty$'
+    assert_line --regexp '^docker run --rm --name worktool-run-[a-z0-9-]+ -v .*:/source -w /source worktool-ghostty:run-[a-z0-9-]+ \./script/test/test\.sh --ci-integration-ghostty$'
     refute_line --partial '--privileged'
 }
 
@@ -322,7 +323,7 @@ EVERYTHING_IN_ORDER="$(printf '%s\n' \
     assert_equal "$(_dispatched)" "$(printf '%s\n' build system-real-entry.sh)"
     run cat "${FAKE_DOCKER_CALLS}"
     assert_line --regexp '^docker build .*Dockerfile\.system-real'
-    assert_line --regexp '^docker run --rm --privileged .* \./script/test/system-real-entry\.sh$'
+    assert_line --regexp '^docker run --rm --name worktool-run-[a-z0-9-]+ --privileged .* \./script/test/system-real-entry\.sh$'
 }
 
 @test "every bats runner image installs GNU parallel" {
@@ -346,13 +347,14 @@ EVERYTHING_IN_ORDER="$(printf '%s\n' \
     assert_equal "$(_dispatched)" "$(printf '%s\n' --ci-integration --ci-integration-ghostty system-real-entry.sh)"
     run cat "${FAKE_DOCKER_CALLS}"
     refute_line --regexp '^docker build '
+    refute_line --regexp "^docker (image rm|buildx)"
 }
 
 @test "test.sh --system-real passes CI through to the DinD runner (-e CI)" {
     CI=true run "${TEST_SH}" --system-real
     assert_success
     run cat "${FAKE_DOCKER_CALLS}"
-    assert_line --regexp '^docker run --rm --privileged -e CI .* \./script/test/system-real-entry\.sh$'
+    assert_line --regexp '^docker run --rm --name worktool-run-[a-z0-9-]+ --privileged -e CI .* \./script/test/system-real-entry\.sh$'
 }
 
 # issue #843: CI picks the box's apt mirror (WORKTOOL_APT_MIRROR); the
@@ -362,7 +364,7 @@ EVERYTHING_IN_ORDER="$(printf '%s\n' \
     WORKTOOL_APT_MIRROR=http://azure.archive.ubuntu.com/ubuntu/ run "${TEST_SH}" --system-real
     assert_success
     run cat "${FAKE_DOCKER_CALLS}"
-    assert_line --regexp '^docker run --rm --privileged -e CI -e WORKTOOL_APT_MIRROR .* \./script/test/system-real-entry\.sh$'
+    assert_line --regexp '^docker run --rm --name worktool-run-[a-z0-9-]+ --privileged -e CI -e WORKTOOL_APT_MIRROR .* \./script/test/system-real-entry\.sh$'
 }
 
 # issue #847: CI persists the box's downloaded packages in a host dir
@@ -374,7 +376,7 @@ EVERYTHING_IN_ORDER="$(printf '%s\n' \
     WORKTOOL_APT_CACHE_DIR="${_dir}" run "${TEST_SH}" --system-real
     assert_success
     run cat "${FAKE_DOCKER_CALLS}"
-    assert_line --regexp "^docker run --rm --privileged -e CI -e WORKTOOL_APT_MIRROR -e WORKTOOL_APT_ARCHIVES=/var/cache/worktool-apt -v ${_dir}:/var/cache/worktool-apt -v .*:/source .* \./script/test/system-real-entry\.sh\$"
+    assert_line --regexp "^docker run --rm --name worktool-run-[a-z0-9-]+ --privileged -e CI -e WORKTOOL_APT_MIRROR -e WORKTOOL_APT_ARCHIVES=/var/cache/worktool-apt -v ${_dir}:/var/cache/worktool-apt -v .*:/source .* \./script/test/system-real-entry\.sh\$"
     : >"${FAKE_DOCKER_CALLS}"
     run "${TEST_SH}" --system-real
     assert_success
@@ -435,7 +437,7 @@ EVERYTHING_IN_ORDER="$(printf '%s\n' \
     run "${TEST_SH}" --unit
     assert_success
     run cat "${FAKE_DOCKER_CALLS}"
-    assert_line --regexp '^docker run --rm -e WORKTOOL_TEST_JOBS -e WORKTOOL_STRESS -e WORKTOOL_TEST_REPORT_DIR -e WORKTOOL_SHARD_WEIGHTS -e WORKTOOL_FULL_CHECK -v .*:/source -w /source .* \./script/test/test\.sh --ci-unit$'
+    assert_line --regexp '^docker run --rm --name worktool-run-[a-z0-9-]+ -e WORKTOOL_TEST_JOBS -e WORKTOOL_STRESS -e WORKTOOL_TEST_REPORT_DIR -e WORKTOOL_SHARD_WEIGHTS -e WORKTOOL_FULL_CHECK -v .*:/source -w /source .* \./script/test/test\.sh --ci-unit$'
 }
 
 @test "test.sh --unit forwards one spec path to the container gate" {
@@ -586,6 +588,7 @@ CASES
     export FAKE_DOCKER_SNAPSHOT="${BATS_TEST_TMPDIR}/snapshot"
     mkdir -p "${root}/script/test"
     cp "${TEST_SH}" "${root}/script/test/test.sh"
+    cp -R "${REPO_ROOT}/lib" "${root}/lib"
     git -C "${root}" init -q
     git -C "${root}" add .
     git -C "${root}" -c user.name=Fixture \
@@ -786,7 +789,7 @@ _prepare_lint_worktree() {
     cp "${TEST_SH}" "${LINT_ROOT}/script/test/test.sh"
     cp "${REPO_ROOT}/script/test/check-script-layout.sh" "${LINT_ROOT}/script/test/"
     mkdir -p "${LINT_ROOT}/lib"
-    cp "${REPO_ROOT}/lib/log.sh" "${REPO_ROOT}/lib/test_shard.sh" \
+    cp "${REPO_ROOT}/lib/docker_run.sh" "${REPO_ROOT}/lib/log.sh" "${REPO_ROOT}/lib/test_shard.sh" \
         "${REPO_ROOT}/lib/git_common_dir.sh" "${LINT_ROOT}/lib/"
     printf '.agents/state/\n' >"${LINT_ROOT}/.gitignore"
     git -C "${LINT_ROOT}" init -q
