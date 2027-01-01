@@ -13,7 +13,7 @@ fail() {
 target=$1
 shift
 remote() {
-    ssh -T -- "$target" "$1"
+    ssh -T -- "$target" "$1" </dev/null
 }
 
 load=$(remote 'cat /proc/loadavg') || fail "cannot read /proc/loadavg"
