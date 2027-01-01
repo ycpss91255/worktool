@@ -64,7 +64,7 @@ case "$1" in
             echo "base ${OWNER:-worktool} ${name#worktool-}"
         fi ;;
     inspect) [ "${ABSENT:-0}" = 0 ] || exit 1; echo base ;;
-    run) touch "$D/pulled"; echo created; exit "${CREATE_RC:-0}" ;;
+    run) touch "$D/pulled"; if [ "${CREATE_RC:-0}" = 0 ]; then echo created; fi; exit "${CREATE_RC:-0}" ;;
     rm)
         if [ -n "${SLOW_RM:-}" ]; then sleep 0.4; touch "$D/removed"; fi
         exit "${RM_RC:-0}" ;;
@@ -363,4 +363,21 @@ SH
     assert_output --partial 'inventory'
     run grep '^run ' "$D/calls"
     assert_failure 1
+}
+
+@test "remote cleans up failed creation when stderr fails with SIGPIPE" {
+    remote_shims
+    run env CREATE_RC=8 bash -c '
+        ./script/test/test.sh --remote "$ALIAS" unit 2>&1 | :
+        exit "${PIPESTATUS[0]}"
+    '
+    assert_failure 8
+    grep '^rm -fv worktool-' "$D/calls"
+}
+
+@test "remote cleans up failed creation when stderr fails with ENOSPC" {
+    remote_shims
+    run env CREATE_RC=8 bash -c './script/test/test.sh --remote "$ALIAS" unit 2>/dev/full'
+    assert_failure 8
+    grep '^rm -fv worktool-' "$D/calls"
 }
