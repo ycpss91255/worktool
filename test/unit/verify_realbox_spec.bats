@@ -2404,6 +2404,25 @@ _apply_rejects_unrestorable_backup() {
     [ -f "$(_backup_dir)/manifest" ]
 }
 
+@test "#1292: 5.1 restores the existing config directory mtime" {
+    local baseline='2001-01-01 01:01:01.123456789 +0000'
+    touch -d "${baseline}" -- "${HOME}/.config"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    [ ! -e "${HOME}/.config/herdr" ]
+    assert_equal "$(stat -c %y -- "${HOME}/.config")" "${baseline}"
+}
+
+@test "#1292: 5.1 restores HOME mtime when it creates the config root" {
+    local baseline='2001-01-01 01:01:01.123456789 +0000'
+    mv -- "${HOME}/.config" "${STATE}/initial-config"
+    touch -d "${baseline}" -- "${HOME}"
+    FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    [ ! -e "${HOME}/.config" ]
+    assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
+}
+
 @test "#1232: 5.1 removes the host Herdr mount point and config root it created" {
     mv -- "${HOME}/.config" "${STATE}/initial-config"
     FAKE_HOST_HERDR_MOUNT=1 run "${REALBOX}" --allow-real-box 5.1
