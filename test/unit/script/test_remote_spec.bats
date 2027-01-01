@@ -60,8 +60,11 @@ case "$1" in
                     echo "${INVENTORY:-}"
                     exit "${INVENTORY_RC:-0}"
                 fi
-                if [ -e "$D/pulled" ]; then echo "${AFTER:-base}"; else echo "${BEFORE-base}"; fi
-                exit "${LS_RC:-0}" ;;
+                if [ -e "$D/pulled" ]; then
+                    echo "${AFTER:-base}"
+                    exit "${AFTER_LS_RC:-0}"
+                fi
+                echo "${BEFORE-base}" ;;
             rm) exit "${IMAGE_RC:-0}" ;;
         esac ;;
     container)
@@ -197,12 +200,12 @@ SH
     local mode
     for mode in existing fresh replaced failed unreadable; do
         : >"$D/calls"
-        export BEFORE="" AFTER=base IMAGE_RC=0 LS_RC=0
+        export BEFORE="" AFTER=base IMAGE_RC=0 AFTER_LS_RC=0
         case "$mode" in
             existing) BEFORE=base ;;
             replaced) AFTER=other ;;
             failed) IMAGE_RC=1 ;;
-            unreadable) LS_RC=1 ;;
+            unreadable) AFTER_LS_RC=1 ;;
         esac
         run just test remote "$ALIAS" unit
         case "$mode" in
