@@ -745,6 +745,10 @@ _51_drop_owned_box() {
     }
 }
 
+_restore_parent_mtime() {
+    cfgbk_restore_dir_mtime "$1" "$2" && cfgbk_dir_mtime_ok "$1" "$2"
+}
+
 _51_cleanup() {
     local _crc=0
     if [[ -n "${_51_W}" ]]; then
@@ -764,7 +768,7 @@ _51_cleanup() {
         if ! _cleanup_host_herdr_mount "${_51_W}"; then
             _crc=1
         elif [[ -n "${_51_PARENT_MTIME}" ]]; then
-            cfgbk_restore_dir_mtime "${_51_PARENT}" "${_51_PARENT_MTIME}" || _crc=1
+            _restore_parent_mtime "${_51_PARENT}" "${_51_PARENT_MTIME}" || _crc=1
         fi
     fi
     if [[ "${_crc}" -eq 0 && -n "${_51_W}" ]]; then
@@ -875,7 +879,7 @@ _record_emit() {
         local home_mtime
         home_mtime="$(stat -L -c %y -- "${HOME}")" || return 1
         mkdir -p -- "${HOME}/.local" || return 1
-        cfgbk_restore_dir_mtime "${HOME}" "${home_mtime}" || return 1
+        _restore_parent_mtime "${HOME}" "${home_mtime}" || return 1
     fi
     if [[ "${_item}" == 5.4 ]]; then
         # Once the final verdict is published, there is no payload file to clean up.

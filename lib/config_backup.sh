@@ -40,6 +40,8 @@
 #   cfgbk_restore_one <name>    put one config back the way it was
 #   cfgbk_restore_dirs          restore existing parent mtimes after ALL files
 #   cfgbk_dirs_ok               verify every recorded directory mtime
+#   cfgbk_restore_dir_mtime <path> <mtime>  restore one directory
+#   cfgbk_dir_mtime_ok <path> <mtime>       verify one directory
 #   cfgbk_user_lines <file>     the lines outside every managed block
 #   cfgbk_report_user_content <when>
 #                               print `user-content <when>: <n>=<state> ...`,
@@ -455,6 +457,8 @@ _cfgbk_restore_missing_parents() {
 
 cfgbk_restore_dir_mtime() {
     local got
+    [[ -d "$1" ]] \
+        || { guard_fail "backed-up directory $1 is missing"; return 1; }
     got="$(stat -L -c %y -- "$1")" \
         || { guard_fail "cannot read directory mtime: $1"; return 1; }
     if [[ "${got}" != "$2" ]]; then
@@ -473,8 +477,6 @@ cfgbk_restore_dirs() {
     while IFS= read -r -d '' _p; do
         IFS= read -r -d '' _mtime \
             || { guard_fail "incomplete directory mtime backup"; return 1; }
-        [[ -d "${_p}" ]] \
-            || { guard_fail "backed-up directory ${_p} is missing"; return 1; }
         cfgbk_restore_dir_mtime "${_p}" "${_mtime}" || return 1
     done <"${CFGBK_B}/directories"
     [[ -z "${_p}" ]] || { guard_fail "incomplete directory mtime backup"; return 1; }
@@ -482,16 +484,22 @@ cfgbk_restore_dirs() {
     return "${_bad}"
 }
 
+cfgbk_dir_mtime_ok() {
+    local got
+    got="$(stat -L -c %y -- "$1")" \
+        || { guard_fail "cannot verify directory mtime: $1"; return 1; }
+    [[ -d "$1" && "${got}" == "$2" ]] \
+        || { guard_fail "directory mtime mismatch: $1"; return 1; }
+}
+
 cfgbk_dirs_ok() {
-    local _p _mtime _got
+    local _p _mtime
     [[ -s "${CFGBK_B}/directories" ]] \
         || { guard_fail "directory mtime backup missing"; return 1; }
     while IFS= read -r -d '' _p; do
         IFS= read -r -d '' _mtime \
             || { guard_fail "incomplete directory mtime backup"; return 1; }
-        _got="$(stat -L -c %y -- "${_p}")" || return 1
-        [[ -d "${_p}" && "${_got}" == "${_mtime}" ]] \
-            || { guard_fail "directory mtime mismatch: ${_p}"; return 1; }
+        cfgbk_dir_mtime_ok "${_p}" "${_mtime}" || return 1
     done <"${CFGBK_B}/directories"
     [[ -z "${_p}" ]] || { guard_fail "incomplete directory mtime backup"; return 1; }
 }
