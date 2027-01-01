@@ -207,6 +207,10 @@ SH
         run just test remote "$ALIAS" unit
         case "$mode" in
             existing|fresh) assert_success ;;
+            unreadable)
+                assert_failure 1
+                assert_output --partial "cleanup failed to query Ubuntu image"
+                grep "^rm -fv worktool-" "$D/calls" ;;
             *) assert_failure ;;
         esac
         case "$mode" in
