@@ -20,6 +20,11 @@ setup() {
 #!/usr/bin/env bash
 printf '%s\n' "CALL $1" >>"${DOCKER_LOG}"
 printf '%s\n' "$@" >>"${DOCKER_LOG}"
+if [[ "$1" == context ]]; then
+    [[ "$*" == 'context inspect --format {{.Endpoints.docker.Host}}' ]] || exit 2
+    printf '%s\n' "${CONTEXT_HOST:-}"
+    exit "${CONTEXT_STATUS:-0}"
+fi
 [[ "$1" == info ]] && printf '%s\n' "${DOCKER_INFO_OUT:-[name=seccomp,profile=builtin]}"
 exit 0
 STUB
@@ -129,18 +134,38 @@ _run_agent() {
     assert_success
 }
 
-@test "without DOCKER_HOST the default /var/run/docker.sock is mounted" {
-    _run_agent -u DOCKER_HOST CODEX_HOME="${BATS_TEST_TMPDIR}/ch" DOCKER_INFO_OUT='[name=rootless]'
-    # the default path is only mounted when it is a socket on this machine;
-    # otherwise the launcher names that exact path in its error (#1170)
-    if [[ -S /var/run/docker.sock ]]; then
-        assert_success
-        run grep -Fx '/var/run/docker.sock:/var/run/docker.sock' "${LOG}"
-        assert_success
-    else
-        assert_failure 1
-        assert_output --partial '/var/run/docker.sock'
-    fi
+@test "without DOCKER_HOST the current rootless context socket is mounted and exported" {
+    local _sock="${BATS_TEST_TMPDIR}/rootless.sock"
+    _mk_sock "${_sock}"
+    _run_agent -u DOCKER_HOST CODEX_HOME="${BATS_TEST_TMPDIR}/ch" \
+        DOCKER_INFO_OUT='[name=rootless]' CONTEXT_HOST="unix://${_sock}"
+    assert_success
+    run grep -Fx "${_sock}:${_sock}" "${LOG}"
+    assert_success
+    run grep -Fx "DOCKER_HOST=unix://${_sock}" "${LOG}"
+    assert_success
+}
+
+_assert_context_error() {
+    local _message="$1"
+    shift
+    _run_agent -u DOCKER_HOST CODEX_HOME="${BATS_TEST_TMPDIR}/ch" "$@"
+    assert_failure 1
+    assert_output --partial "${_message}"
+    run grep -Fx 'CALL run' "${LOG}"
+    assert_failure 1
+}
+
+@test "failed docker context inspection stops before docker run even with usable stdout" {
+    _assert_context_error 'docker context inspect failed' CONTEXT_STATUS=7 CONTEXT_HOST="${DOCKER_HOST}"
+}
+
+@test "an empty docker context endpoint stops before docker run" {
+    _assert_context_error 'docker context inspect returned an empty endpoint' CONTEXT_HOST=
+}
+
+@test "a non-unix docker context endpoint stops before docker run" {
+    _assert_context_error 'docker context endpoint must be a unix:// socket' CONTEXT_HOST=tcp://example.org:2376
 }
 
 @test "GitHub credentials of the caller never reach the container" {
