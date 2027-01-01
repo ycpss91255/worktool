@@ -25,10 +25,20 @@ read -r id </proc/sys/kernel/random/uuid
 name=worktool-$id
 cleanup() {
     trap '' INT TERM HUP
+    if [[ -n ${creating:-} ]]; then
+        wait "$creating" || log_warn "creation interrupted"
+    fi
     remote "docker rm -fv $name" >&2 || fail "cleanup failed for $name"
 }
 trap cleanup EXIT
-remote "docker run -d --privileged --name $name --label owner=worktool --label worktool.run=$id -v /var/lib/docker ubuntu:24.04 sleep infinity" >&2
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+# Let creation settle before EXIT looks for the runner, even on group INT.
+setsid ssh -T -- "$target" "docker run -d --privileged --name $name --label owner=worktool --label worktool.run=$id -v /var/lib/docker ubuntu:24.04 sleep infinity" >&2 &
+creating=$!
+wait "$creating"
+creating=""
 remote "docker exec -i $name bash -seuo pipefail" >&2 <<'BOOT'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
@@ -67,4 +77,6 @@ command="$runner just test"
 for arg in "$@"; do
     command+=" '${arg//\'/\'\\\'\'}'"
 done
-remote "$command"
+# wait is interruptible even when only the launcher receives the signal.
+ssh -T -- "$target" "$command" </dev/null &
+wait "$!"
