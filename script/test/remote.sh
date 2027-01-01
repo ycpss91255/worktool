@@ -11,9 +11,10 @@ fail() {
 }
 
 target=$1
+ssh_cmd=(ssh -T -a -x -o ClearAllForwardings=yes -- "$target")
 shift
 remote() {
-    ssh -T -- "$target" "$1" </dev/null
+    "${ssh_cmd[@]}" "$1" </dev/null
 }
 
 load=$(remote 'cat /proc/loadavg') || fail "cannot read /proc/loadavg"
@@ -79,7 +80,7 @@ trap 'interrupt 130' INT
 trap 'interrupt 143' TERM
 trap 'interrupt 129' HUP
 # Let creation settle before EXIT looks for the runner, even on group INT.
-setsid ssh -T -- "$target" "docker run -d --privileged --name $name --label owner=worktool --label worktool.run=$id -v /var/lib/docker ubuntu:24.04 sleep infinity" >&2 &
+setsid "${ssh_cmd[@]}" "docker run -d --privileged --name $name --label owner=worktool --label worktool.run=$id -v /var/lib/docker ubuntu:24.04 sleep infinity" >&2 &
 creating=$!
 wait "$creating"
 creating=""
@@ -92,7 +93,7 @@ wait_client() {
     return "$rc"
 }
 
-setsid ssh -T -- "$target" "docker exec -i $name bash -seuo pipefail" >&2 <<'BOOT' &
+setsid "${ssh_cmd[@]}" "docker exec -i $name bash -seuo pipefail" >&2 <<'BOOT' &
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends docker.io docker-buildx git ca-certificates curl
@@ -123,7 +124,7 @@ wait_client
 log_info "sending HEAD only; uncommitted changes are excluded"
 runner="docker exec -i -u 1000 -w /work $name"
 git -C "$SCRIPT_DIR/../.." bundle create - HEAD |
-    setsid ssh -T -- "$target" "$runner bash -ec 'cat >/tmp/head.bundle && git clone /tmp/head.bundle . && git log -1 --format=HEAD=%H'" >&2 &
+    setsid "${ssh_cmd[@]}" "$runner bash -ec 'cat >/tmp/head.bundle && git clone /tmp/head.bundle . && git log -1 --format=HEAD=%H'" >&2 &
 wait_client
 
 # SSH passes a single command to the login shell. Escape embedded quotes
@@ -133,5 +134,5 @@ for arg in "$@"; do
     command+=" '${arg//\'/\'\\\'\'}'"
 done
 # wait is interruptible even when only the launcher receives the signal.
-setsid ssh -T -- "$target" "$command" </dev/null &
+setsid "${ssh_cmd[@]}" "$command" </dev/null &
 wait_client
