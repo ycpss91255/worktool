@@ -1501,9 +1501,11 @@ _parse_test_args() {
 }
 
 main() {
-    if [[ ${1:-} == --remote && ( -z ${2:-} || $2 == -* ) ]]; then
-        _usage_error "--remote requires an SSH alias"
-    elif [[ ${1:-} == --remote ]]; then
+    if [[ ${1:-} == --remote ]]; then
+        case ${2:-} in
+            -h|--help) _usage; return 0 ;;
+            ""|-*) _usage_error "--remote requires an SSH alias" ;;
+        esac
         shift
         exec bash "$SCRIPT_DIR/remote.sh" "$@"
     fi
