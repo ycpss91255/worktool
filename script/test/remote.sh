@@ -23,6 +23,11 @@ active=$(remote 'docker ps -q') || fail "docker ps failed"
 
 read -r id </proc/sys/kernel/random/uuid
 name=worktool-$id
+cleanup() {
+    trap '' INT TERM HUP
+    remote "docker rm -fv $name" >&2 || fail "cleanup failed for $name"
+}
+trap cleanup EXIT
 remote "docker run -d --privileged --name $name --label owner=worktool --label worktool.run=$id -v /var/lib/docker ubuntu:24.04 sleep infinity" >&2
 remote "docker exec -i $name bash -seuo pipefail" >&2 <<'BOOT'
 export DEBIAN_FRONTEND=noninteractive
