@@ -67,7 +67,16 @@ setsid ssh -T -- "$target" "docker run -d --privileged --name $name --label owne
 creating=$!
 wait "$creating"
 creating=""
-remote "docker exec -i $name bash -seuo pipefail" >&2 <<'BOOT'
+# Bash dispatches traps immediately during wait, even for launcher-only signals.
+wait_client() {
+    local rc=0
+    client=$!
+    wait "$client" || rc=$?
+    client=""
+    return "$rc"
+}
+
+setsid ssh -T -- "$target" "docker exec -i $name bash -seuo pipefail" >&2 <<'BOOT' &
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends docker.io docker-buildx git ca-certificates curl
@@ -93,11 +102,13 @@ done
 cat /tmp/docker.log
 exit 1
 BOOT
+wait_client
 
 log_info "sending HEAD only; uncommitted changes are excluded"
 runner="docker exec -i -u 1000 -w /work $name"
 git bundle create - HEAD |
-    remote "$runner bash -ec 'cat >/tmp/head.bundle && git clone /tmp/head.bundle .'" >&2
+    setsid ssh -T -- "$target" "$runner bash -ec 'cat >/tmp/head.bundle && git clone /tmp/head.bundle .'" >&2 &
+wait_client
 
 # SSH passes a single command to the login shell. Escape embedded quotes
 # without relying on Bash-specific quoting in that shell.
@@ -107,8 +118,4 @@ for arg in "$@"; do
 done
 # wait is interruptible even when only the launcher receives the signal.
 setsid ssh -T -- "$target" "$command" </dev/null &
-client=$!
-rc=0
-wait "$client" || rc=$?
-client=""
-exit "$rc"
+wait_client
