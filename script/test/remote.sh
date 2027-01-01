@@ -38,14 +38,19 @@ before=$(image_id) || fail "cannot query Ubuntu image"
 
 read -r id </proc/sys/kernel/random/uuid
 name=worktool-$id
+
+# Diagnostics are best effort: a broken stderr must not abort removal under errexit.
+cleanup_log() {
+    if ! "$@"; then return 0; fi
+}
+
 cleanup() {
     trap '' INT TERM HUP PIPE
     if [[ -n ${client:-} ]]; then
-        if ! kill -TERM "$client" 2>/dev/null; then log_info "SSH already stopped" || :; fi
+        if ! kill -TERM "$client" 2>/dev/null; then cleanup_log log_info "SSH already stopped"; fi
     fi
     if [[ -n ${creating:-} ]]; then
-        # A failed diagnostic must not abort removal under errexit.
-        wait "$creating" || log_warn "creation interrupted" || :
+        wait "$creating" || cleanup_log log_warn "creation interrupted"
     fi
     local record used="" current prior
     record=$(remote "docker container ls -a --filter 'name=^/$name$' --format '{{.Image}} {{.Label \"owner\"}} {{.Label \"worktool.run\"}}'") ||
@@ -62,7 +67,7 @@ cleanup() {
         # With no container after a failed create, only the tag identifies the image.
         while IFS= read -r prior; do
             if [[ $prior == "$current" ]]; then
-                log_warn "keeping ubuntu:24.04 to protect pre-existing image $current" || :
+                cleanup_log log_warn "keeping ubuntu:24.04 to protect pre-existing image $current"
                 return 0
             fi
         done <<<"$inventory"
