@@ -21,6 +21,11 @@ load=${load%% *}
 active=$(remote 'docker ps -q') || fail "docker ps failed"
 [[ -z $active ]] || fail "busy: docker ps found running containers"
 
+image_id() {
+    remote 'docker image ls --no-trunc -q ubuntu:24.04'
+}
+before=$(image_id) || fail "cannot query Ubuntu image"
+
 read -r id </proc/sys/kernel/random/uuid
 name=worktool-$id
 cleanup() {
@@ -28,7 +33,14 @@ cleanup() {
     if [[ -n ${creating:-} ]]; then
         wait "$creating" || log_warn "creation interrupted"
     fi
+    local used current
+    used=$(remote "docker inspect --format '{{.Image}}' $name") || fail "cleanup failed to inspect $name"
     remote "docker rm -fv $name" >&2 || fail "cleanup failed for $name"
+    if [[ -z $before ]]; then
+        current=$(image_id) || fail "cleanup failed to query Ubuntu image"
+        [[ $current == "${used%% *}" ]] || fail "cleanup failed: Ubuntu tag changed"
+        remote 'docker image rm --no-prune ubuntu:24.04' >&2 || fail "image cleanup failed"
+    fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
