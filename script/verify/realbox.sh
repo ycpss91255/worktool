@@ -875,11 +875,15 @@ _record_emit() {
     # Creating .local changes HOME's mtime even when .config already exists.
     # Restore HOME before publishing a successful record.
     if [[ ( "${_item}" == 5.1 || "${_item}" == 5.4 ) && -z "${RECORD_DIR:-}" &&
-        "${_dir}" == "${HOME}/.local/"* && ! -d "${HOME}/.local" ]]; then
-        local home_mtime
-        home_mtime="$(stat -L -c %y -- "${HOME}")" || return 1
-        mkdir -p -- "${HOME}/.local" || return 1
-        _restore_parent_mtime "${HOME}" "${home_mtime}" || return 1
+        ! -d "${HOME}/.local" ]]; then
+        local record_dir local_dir home_mtime
+        record_dir="$(readlink -m -- "${_dir}")" || return 1
+        local_dir="$(readlink -m -- "${HOME}/.local")" || return 1
+        if [[ "${record_dir}" == "${local_dir}/"* ]]; then
+            home_mtime="$(stat -L -c %y -- "${HOME}")" || return 1
+            mkdir -p -- "${HOME}/.local" || return 1
+            _restore_parent_mtime "${HOME}" "${home_mtime}" || return 1
+        fi
     fi
     if [[ "${_item}" == 5.4 ]]; then
         # Once the final verdict is published, there is no payload file to clean up.
@@ -973,7 +977,7 @@ _51_body() {
 
 _51_require_tools() {
     guard_require distrobox just mktemp timeout awk grep cut sort wc tee date uname mkdir ln \
-        cat rm rmdir find cmp git sha256sum mv id sleep stat touch
+        cat rm rmdir find cmp git sha256sum mv id sleep stat touch readlink
 }
 
 # The commit this checkout measures, resolved before anything is created:
