@@ -870,10 +870,12 @@ _record_emit() {
     _dir="${RECORD_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/worktool/realbox-records}"
     # On a fresh HOME the default record would undo mount cleanup by
     # creating .local. Restore HOME before publishing a successful record.
-    if [[ "${_item}" == 5.1 && "${_51_PARENT}" == "${HOME}" &&
+    if [[ ( "${_item}" == 5.1 || "${_item}" == 5.4 ) && ! -d "${HOME}/.config" &&
         -z "${RECORD_DIR:-}" && -z "${XDG_STATE_HOME:-}" && ! -d "${HOME}/.local" ]]; then
+        local home_mtime
+        home_mtime="$(stat -L -c %y -- "${HOME}")" || return 1
         mkdir -p -- "${HOME}/.local" || return 1
-        cfgbk_restore_dir_mtime "${HOME}" "${_51_PARENT_MTIME}" || return 1
+        cfgbk_restore_dir_mtime "${HOME}" "${home_mtime}" || return 1
     fi
     if [[ "${_item}" == 5.4 ]]; then
         # Once the final verdict is published, there is no payload file to clean up.
