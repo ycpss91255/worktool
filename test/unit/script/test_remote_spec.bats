@@ -24,6 +24,12 @@ remote_shims() {
 [ "$1" = -T ] && [ "$2" = -- ] && [ "$3" = "$ALIAS" ] || exit 98
 shift 3
 case "$*" in
+    "docker run "*|*" just test"*)
+        if [ -n "$SIGNAL" ] && echo "$*" | grep -q "$PHASE"; then
+            kill -"$SIGNAL" "$PPID"
+        fi ;;
+esac
+case "$*" in
     'cat /proc/loadavg') echo "${LOAD:-0.01} 0 0 1/1 1"; exit "${LOAD_RC:-0}" ;;
 esac
 exec sh -c "$*"
@@ -127,5 +133,22 @@ SH
         assert_equal "$(grep '^rm ' "$D/calls")" "rm -fv $name"
         ! grep prune "$D/calls"
         if [ -d "$D/clone" ]; then mv "$D/clone" "$D/$condition"; fi
+    done
+}
+
+@test "remote catches signals during creation and execution and removes this run" {
+    remote_shims
+    local signal phase
+    for phase in 'docker run' 'just test'; do
+        for signal in INT TERM HUP; do
+            : >"$D/calls"
+            run env SIGNAL="$signal" PHASE="$phase" node -e '
+                const child = require("child_process").spawnSync(process.argv[1], process.argv.slice(2), {stdio:"inherit"})
+                process.exit(child.status ?? 1)
+            ' ./script/test/test.sh --remote "$ALIAS" unit
+            assert_failure "$((128 + $(kill -l "$signal")))"
+            grep '^rm -fv worktool-' "$D/calls"
+            if [ -d "$D/clone" ]; then mv "$D/clone" "$D/$signal"; fi
+        done
     done
 }
