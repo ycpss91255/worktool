@@ -2455,6 +2455,41 @@ _assert_51_record_preserves_home_mtime() {
     XDG_STATE_HOME="${HOME}//.local/state" _assert_51_record_preserves_home_mtime
 }
 
+@test "#1305: 5.1 skips .local when .. leads to the existing .config directory" {
+    [ -d "${HOME}/.config" ]
+    [ ! -e "${HOME}/.local" ]
+    local baseline='2001-01-01 01:01:01.123456789 +0000'
+    touch -d "${baseline}" -- "${HOME}"
+    XDG_STATE_HOME="${HOME}/.local/../.config/state" run "${REALBOX}" --allow-real-box 5.1
+    assert_success
+    [ ! -e "${HOME}/.local" ]
+    assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
+    local records=("${HOME}/.config/state/worktool/realbox-records"/m3-51-*.record)
+    [ -f "${records[0]}" ]
+}
+
+@test "#1305: 5.1 reports an unresolved record directory without publishing" {
+    unset XDG_STATE_HOME
+    local dir
+    dir="$(_record_dir)"
+    SHIM_READLINK_ON="-m -- ${dir}" SHIM_READLINK_RC=7 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    refute_output --partial 'record='
+    [ ! -e "${dir}" ]
+    [[ "${stderr}" == *"record: cannot resolve ${dir}"* ]]
+}
+
+@test "#1305: 5.1 fails without publishing when readlink -m cannot resolve .local" {
+    local state_home="${HOME}/.config/state"
+    XDG_STATE_HOME="${state_home}" SHIM_READLINK_ON="-m -- ${HOME}/.local" SHIM_READLINK_RC=7 \
+        run --separate-stderr "${REALBOX}" --allow-real-box 5.1
+    assert_failure 1
+    refute_output --partial 'record='
+    [ ! -e "${state_home}/worktool/realbox-records" ]
+    [[ "${stderr}" == *"record: cannot resolve ${HOME}/.local"* ]]
+}
+
 _run_51_with_bad_parent_touch() {
     local real_touch
     real_touch="$(type -P touch)"
