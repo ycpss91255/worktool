@@ -3,9 +3,13 @@ load "${BATS_TEST_DIRNAME}/../../helper/common"
 bats_require_minimum_version 1.5.0
 
 setup() {
-    cd "$REPO_ROOT"
+    cd "$REPO_ROOT" || return 1
     export D="$BATS_TEST_TMPDIR" PATH="$BATS_TEST_TMPDIR:$PATH"
-    printf '#!/bin/sh\ntouch "$D/contact"\nexit 99\n' >"$D/ssh"
+    cat >"$D/ssh" <<'SH'
+#!/bin/sh
+touch "$D/contact"
+exit 99
+SH
     chmod +x "$D/ssh"
 }
 
@@ -71,7 +75,7 @@ SH
     cp justfile "$D/repo/"
     cp script/test/{test.sh,remote.sh,justfile.test} "$D/repo/script/test/"
     cp lib/log.sh "$D/repo/lib/"
-    cd "$D/repo"
+    cd "$D/repo" || return 1
     git init -q
     for value in base tip; do
         echo "$value" >tracked
@@ -111,7 +115,7 @@ SH
     remote_shims
     run --separate-stderr just test remote "$ALIAS" unit
     assert_success
-    [[ "$stderr" == *HEAD*uncommitted* ]]
+    [[ "${stderr:-}" == *HEAD*uncommitted* ]]
     assert_equal "$(git -C "$D/clone" rev-parse HEAD)" "$(git rev-parse HEAD)"
     assert_equal "$(git -C "$D/clone" show HEAD^:tracked)" base
     assert_equal "$(cat "$D/clone/tracked")" tip
@@ -123,7 +127,7 @@ SH
     run --separate-stderr env TEST_RC=17 just test remote "$ALIAS" unit 'a b.bats' --filter "$pattern"
     assert_failure 17
     assert_output 'ok 1 - live'
-    [[ "$stderr" == *diagnostic* ]]
+    [[ "${stderr:-}" == *diagnostic* ]]
     [ ! -e "$D/leak" ]
     grep -F 'exec -i -u 1000' "$D/calls"
     assert_equal "$(tail -5 "$D/argv")" "$(printf '%s\n' test unit 'a b.bats' --filter "$pattern")"
