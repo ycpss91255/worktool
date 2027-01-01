@@ -2423,42 +2423,34 @@ _apply_rejects_unrestorable_backup() {
     assert_equal "$(stat -c %y -- "${HOME}")" "${baseline}"
 }
 
-@test "#1292: 5.1 reports a failed parent mtime restore and fails cleanup" {
+_run_51_with_bad_parent_touch() {
+    local real_touch
+    real_touch="$(type -P touch)"
     touch -d '2001-01-01 01:01:01.123456789 +0000' -- "${HOME}/.config"
-    export REAL_TOUCH
-    REAL_TOUCH="$(type -P touch)"
-    cat >"${STUBS}/touch" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "${*: -1}" == "${HOME}/.config" ]]; then exit 1; fi
-exec "${REAL_TOUCH}" "$@"
-STUB
-    chmod +x "${STUBS}/touch"
-    run "${REALBOX}" --allow-real-box 5.1
-    assert_failure 1
-    assert_line 'cleanup-rc=1'
-    assert_output --partial "cannot restore directory mtime: ${HOME}/.config"
-    refute_output --partial 'record='
-}
-
-@test "#1292: 5.1 rejects a successful restore off by one nanosecond" {
-    touch -d '2001-01-01 01:01:01.123456789 +0000' -- "${HOME}/.config"
-    export REAL_TOUCH
-    REAL_TOUCH="$(type -P touch)"
     cat >"${STUBS}/touch" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${*: -1}" == "${HOME}/.config" ]]; then
+    if [[ "${TOUCH_FAULT}" == fail ]]; then exit 1; fi
     exec "${REAL_TOUCH}" -d '2001-01-01 01:01:01.123456788 +0000' -- "${HOME}/.config"
 fi
 exec "${REAL_TOUCH}" "$@"
 STUB
     chmod +x "${STUBS}/touch"
-    run "${REALBOX}" --allow-real-box 5.1
+    run env REAL_TOUCH="${real_touch}" TOUCH_FAULT="$1" "${REALBOX}" --allow-real-box 5.1
     assert_failure 1
     assert_line 'cleanup-rc=1'
-    assert_output --partial "directory mtime mismatch: ${HOME}/.config"
     refute_output --partial 'record='
+}
+
+@test "#1292: 5.1 reports a failed parent mtime restore and fails cleanup" {
+    _run_51_with_bad_parent_touch fail
+    assert_output --partial "cannot restore directory mtime: ${HOME}/.config"
+}
+
+@test "#1292: 5.1 rejects a successful restore off by one nanosecond" {
+    _run_51_with_bad_parent_touch mismatch
+    assert_output --partial "directory mtime mismatch: ${HOME}/.config"
 }
 
 @test "#1232: 5.1 removes the host Herdr mount point and config root it created" {
