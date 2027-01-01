@@ -818,6 +818,8 @@ EOF
 _usage() {
     cat >&2 <<'EOF'
 Usage: test.sh [OPTION...]
+       test.sh --remote SSH_ALIAS [RECIPE [ARGS...]]
+Remote mode runs just test from committed HEAD only. See doc/structure.md.
 Run the worktool self-test. Everything runs inside Docker; the host only
 needs Docker with Buildx. With no option, every step below runs in this order and the
 run stops at the first failure:

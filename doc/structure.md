@@ -43,6 +43,7 @@ worktool/
 │   │   ├── justfile.test        `test` 命名空間:薄轉發到 test.sh / selfcheck.sh
 │   │   ├── test.sh              測試執行器:host 端旗標 --lint/--unit/.../--system-real
 │   │   │                        (無旗標 = 全部依序跑);容器內以 --ci-* 跑真正的 gate
+│   │   ├── remote.sh            遠端測試的預檢、容器啟動與清理（由 test.sh 呼叫）
 │   │   ├── selfcheck.sh         一鍵自檢(使用者 clone 後執行;dry-run 契約 + 無效清單拒絕)
 │   │   ├── verify-all.sh        CI 與本機共用的 verify-all 容器入口(just test verify-all,#1097)
 │   │   └── system-real-entry.sh DinD runner 入口:起巢狀 dockerd、等就緒、跑 real-engine 組、清理
@@ -391,6 +392,7 @@ namespace 與 recipe 前的選項），可能連純文字提及或 help 也拒�
 | `just clean` | 列出清理動作 |
 | `just clean docker [--all]` | `./script/clean/docker.sh [args]`，先列出再刪除閒置資源，跳過並列出活躍輪次。預設保留共用映像，`--all` 連未使用的共用映像一起清除。 |
 | `just test` | `./script/test/test.sh`(全部:lint、unit、matrix、integration、system、acceptance、system-real,依序、遇錯即停) |
+| `just test remote <別名> [層級] [參數…]` | `./script/test/test.sh --remote <別名> [層級] [參數…]`（[遠端測試](#遠端測試)） |
 | `just test verify-env [--help]` | `./script/test/verify-env.sh [args]`（建置真實驗收映像，驗證 uid 1001 bind mount 的 Git checkout 與 host 工具） |
 | `just test verify-all [--help]` | `./script/test/verify-all.sh [args]`（與 CI 的 `verify-all` 相同，在 `worktool-verify:run-<uuid>` 中執行 `just test accept-all`；checkout 在容器內外同一絕對路徑，linked worktree 另以唯讀掛載 Git common dir） |
 | `just test build [args]` | `./script/test/test.sh --build [args]` |
@@ -576,6 +578,34 @@ exit 2 拒絕。設定 `WORKTOOL_TEST_REPORT_DIR`(checkout 內的相對路徑,�
 會在每個案例行尾加上 `# in N ms` 的計時註記;無效值同樣在啟動前以 exit 2 拒絕。
 `test/unit/ci_gate_spec.bats` 在 repo 副本上以
 刪檔/空檔負向案例證明這條規則。
+
+### 遠端測試
+
+在本機設定可免互動登入的 SSH 別名。以下的 `$alias` 代表該別名。
+`just` 的模組入口會把 `--remote` 當成 recipe 名稱，因此使用 `remote` 子命令。
+
+```sh
+just test remote "$alias" unit
+just test remote "$alias" unit test/unit/log_spec.bats --filter 'log'
+./script/test/test.sh --remote "$alias" lint
+```
+
+省略層級會執行完整的 `just test`。本機需有 Linux、Bash、Git、SSH 與 `setsid`。
+請只對受信任的 HEAD 和測試機使用。遠端需有相容 POSIX 的登入 shell、
+可讀的 `/proc/loadavg`、允許巢狀容器的 rootless Docker，以及下載套件與映像的網路。
+一分鐘平均負載達 1、有執行中的容器或查詢失敗都會在建立資源前停止。
+
+測試在 `--privileged` 的 `ubuntu:24.04` 容器內執行。容器內安裝工具並啟動獨立的
+dockerd，以 uid 1000 還原 Git bundle 和執行測試，不沿用主機的高 uid。
+只傳送 HEAD 與可達歷史，未提交的修改、其他分支與本機環境設定不會傳送。
+需要其他 ref 的命令（例如預設比較 `origin/main` 的 `changed`）無法直接使用。
+TAP 即時輸出到 stdout，診斷到 stderr。正常完成時傳回遠端測試的退出碼。
+
+成功、失敗及 INT、TERM、HUP 都會等建立操作結束，核對 `owner=worktool` 和
+`worktool.run` 標籤，再以 `docker rm -fv` 移除本輪容器與匿名 volume。
+只移除原先不存在且由本輪拉取的 Ubuntu 標籤，不執行全域清理，也不在遠端主機
+另存檔案。清理失敗會報錯並傳回非零。預檢不鎖定主機，請避免其他工作同時變更
+同一映像。斷線、SIGKILL 或 Docker 故障可能留下資源，須按本輪標籤核對後處理。
 
 ## CI
 
