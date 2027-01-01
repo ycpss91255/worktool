@@ -346,11 +346,11 @@ SH
 
 @test "remote preserves digest-only images even after failed creation and requires an inventory" {
     remote_shims
-    export BEFORE="" INVENTORY=$'other\nbase\nlast'
+    export INVENTORY=$'other\nbase\nlast'
     local absent
     for absent in 0 1; do
         : >"$D/calls"
-        run --separate-stderr env ABSENT="$absent" CREATE_RC="$absent" just test remote "$ALIAS" unit
+        run --separate-stderr env BEFORE= ABSENT="$absent" CREATE_RC="$absent" just test remote "$ALIAS" unit
         if [ "$absent" = 0 ]; then assert_success; else assert_failure 1; fi
         [[ "${stderr:-}" == *"[WARN]"*"ubuntu:24.04"* ]]
         run grep '^image rm ' "$D/calls"
@@ -358,7 +358,7 @@ SH
         mv "$D/pulled" "$D/pulled-$absent"
     done
     : >"$D/calls"
-    run env INVENTORY_RC=1 just test remote "$ALIAS" unit
+    run env BEFORE= INVENTORY_RC=1 just test remote "$ALIAS" unit
     assert_failure 1
     assert_output --partial 'inventory'
     run grep '^run ' "$D/calls"
