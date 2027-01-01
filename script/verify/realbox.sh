@@ -879,7 +879,8 @@ _record_emit() {
         local record_dir local_dir home_mtime
         record_dir="$(readlink -m -- "${_dir}")" \
             || { guard_fail "record: cannot resolve ${_dir}"; return 1; }
-        local_dir="$(readlink -m -- "${HOME}/.local")" || return 1
+        local_dir="$(readlink -m -- "${HOME}/.local")" \
+            || { guard_fail "record: cannot resolve ${HOME}/.local"; return 1; }
         _dir="${record_dir}"
         if [[ "${record_dir}" == "${local_dir}/"* ]]; then
             home_mtime="$(stat -L -c %y -- "${HOME}")" || return 1
