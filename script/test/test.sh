@@ -1499,6 +1499,9 @@ _parse_test_args() {
 }
 
 main() {
+    if [[ ${1:-} == --remote && ( -z ${2:-} || $2 == -* ) ]]; then
+        _usage_error "--remote requires an SSH alias"
+    fi
     _steps=() _paths=() _ci="" _step="" _help=0 _filter="" _tier="" _shard=""
     _shard_plan="" _shard_out=""
     _changed=0 _base="origin/main" _base_set=0
