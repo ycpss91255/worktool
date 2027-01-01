@@ -33,6 +33,8 @@ SH
 echo "$*" >>"$D/calls"
 case "$1" in
     ps) echo "${ACTIVE:-}"; exit "${PS_RC:-0}" ;;
+    run) echo created ;;
+    exec) cat >"$D/setup"; exit "${BOOT_RC:-0}" ;;
     *) exit 88 ;;
 esac
 SH
@@ -50,4 +52,16 @@ SH
             ! grep -v '^ps ' "$D/calls"
         fi
     done
+}
+
+@test "remote provisions a labelled privileged Ubuntu runner with its own Docker" {
+    remote_shims
+    run just test remote "$ALIAS" unit
+    assert_success
+    grep -E '^run .*--privileged .*--label owner=worktool .*--label worktool.run=[a-f0-9-]+ .*ubuntu:24.04 ' "$D/calls"
+    grep 'dockerd ' "$D/setup"
+    grep 'docker info' "$D/setup"
+    grep '1000' "$D/setup"
+    run env BOOT_RC=42 just test remote "$ALIAS" unit
+    assert_failure
 }
