@@ -455,9 +455,11 @@ _cfgbk_restore_missing_parents() {
 
 cfgbk_restore_dir_mtime() {
     local got
-    got="$(stat -L -c %y -- "$1")" || return 1
+    got="$(stat -L -c %y -- "$1")" \
+        || { guard_fail "cannot read directory mtime: $1"; return 1; }
     if [[ "${got}" != "$2" ]]; then
-        touch -d "$2" -- "$1"
+        touch -d "$2" -- "$1" \
+            || { guard_fail "cannot restore directory mtime: $1"; return 1; }
     fi
 }
 
@@ -473,8 +475,7 @@ cfgbk_restore_dirs() {
             || { guard_fail "incomplete directory mtime backup"; return 1; }
         [[ -d "${_p}" ]] \
             || { guard_fail "backed-up directory ${_p} is missing"; return 1; }
-        cfgbk_restore_dir_mtime "${_p}" "${_mtime}" \
-            || { guard_fail "cannot restore directory mtime: ${_p}"; return 1; }
+        cfgbk_restore_dir_mtime "${_p}" "${_mtime}" || return 1
     done <"${CFGBK_B}/directories"
     [[ -z "${_p}" ]] || { guard_fail "incomplete directory mtime backup"; return 1; }
     cfgbk_dirs_ok || _bad=1
