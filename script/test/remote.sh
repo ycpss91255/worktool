@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source-path=SCRIPTDIR/../../lib
 # shellcheck source=log.sh
-source "$(dirname "$0")/../../lib/log.sh"
+source "${SCRIPT_DIR}/../../lib/log.sh"
 
 fail() {
     log_error "test.sh: $*"
