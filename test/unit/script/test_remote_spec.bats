@@ -420,3 +420,13 @@ SH
     assert_success
     [ ! -e "$D/forwarding" ]
 }
+
+@test "remote help succeeds without an alias or SSH" {
+    local flag
+    for flag in --help -h; do
+        run just test remote "$flag"
+        assert_success
+        assert_output --partial 'test.sh --remote SSH_ALIAS'
+        [ ! -e "$D/contact" ]
+    done
+}
