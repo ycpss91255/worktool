@@ -25,8 +25,20 @@ SH
 remote_shims() {
     cat >"$D/ssh" <<'SH'
 #!/bin/sh
-[ "$1" = -T ] && [ "$2" = -- ] && [ "$3" = "$ALIAS" ] || exit 98
-shift 3
+agent= x11= forwards= tty=
+while [ "$1" != -- ]; do
+    case "$1" in
+        -T) tty=1 ;;
+        -a) agent=1 ;;
+        -x) x11=1 ;;
+        -o) shift; [ "$1" = ClearAllForwardings=yes ] || exit 98; forwards=1 ;;
+        *) exit 98 ;;
+    esac
+    shift
+done
+[ "$tty" = 1 ] && [ "$2" = "$ALIAS" ] || exit 98
+if [ "$agent$x11$forwards" != 111 ]; then touch "$D/forwarding"; fi
+shift 2
 if [ -n "$CHECK_STDIN" ]; then
     case "$*" in
         "docker exec "*) ;;
@@ -400,4 +412,11 @@ SH
     run env CHECK_STDIN=1 just test remote "$ALIAS" unit <<<"caller input"
     assert_success
     [ ! -s "$D/consumed" ]
+}
+
+@test "remote disables forwarding on every SSH invocation" {
+    remote_shims
+    run env BEFORE= just test remote "$ALIAS" unit
+    assert_success
+    [ ! -e "$D/forwarding" ]
 }
