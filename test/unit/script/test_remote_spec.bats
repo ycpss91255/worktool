@@ -39,7 +39,14 @@ SH
 echo "$*" >>"$D/calls"
 case "$1" in
     ps) echo "${ACTIVE:-}"; exit "${PS_RC:-0}" ;;
-    run) echo created; exit "${CREATE_RC:-0}" ;;
+    image)
+        case "$2" in
+            ls) if [ -e "$D/pulled" ]; then echo "${AFTER:-base}"; else echo "${BEFORE-base}"; fi
+                exit "${LS_RC:-0}" ;;
+            rm) exit "${IMAGE_RC:-0}" ;;
+        esac ;;
+    inspect) echo "base ${OWNER:-$3}" ;;
+    run) touch "$D/pulled"; echo created; exit "${CREATE_RC:-0}" ;;
     rm) exit "${RM_RC:-0}" ;;
     exec)
         case "$*" in
@@ -150,5 +157,31 @@ SH
             grep '^rm -fv worktool-' "$D/calls"
             if [ -d "$D/clone" ]; then mv "$D/clone" "$D/$signal"; fi
         done
+    done
+}
+
+@test "remote restores only a newly pulled image and reports inventory or removal errors" {
+    remote_shims
+    local mode
+    for mode in existing fresh replaced failed unreadable; do
+        : >"$D/calls"
+        export BEFORE="" AFTER=base IMAGE_RC=0 LS_RC=0
+        case "$mode" in
+            existing) BEFORE=base ;;
+            replaced) AFTER=other ;;
+            failed) IMAGE_RC=1 ;;
+            unreadable) LS_RC=1 ;;
+        esac
+        run just test remote "$ALIAS" unit
+        case "$mode" in
+            existing|fresh) assert_success ;;
+            *) assert_failure ;;
+        esac
+        case "$mode" in
+            fresh|failed) grep -E '^image rm .*ubuntu:24.04$' "$D/calls" ;;
+            *) ! grep '^image rm' "$D/calls" ;;
+        esac
+        if [ -d "$D/clone" ]; then mv "$D/clone" "$D/$mode"; fi
+        if [ -e "$D/pulled" ]; then mv "$D/pulled" "$D/$mode.pull"; fi
     done
 }
