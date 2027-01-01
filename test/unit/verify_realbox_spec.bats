@@ -2481,12 +2481,12 @@ _assert_51_record_preserves_home_mtime() {
 }
 
 @test "#1305: 5.1 fails without publishing when readlink -m cannot resolve .local" {
-    export XDG_STATE_HOME="${HOME}/.config/state"
-    SHIM_READLINK_ON="-m -- ${HOME}/.local" SHIM_READLINK_RC=7 \
+    local state_home="${HOME}/.config/state"
+    XDG_STATE_HOME="${state_home}" SHIM_READLINK_ON="-m -- ${HOME}/.local" SHIM_READLINK_RC=7 \
         run --separate-stderr "${REALBOX}" --allow-real-box 5.1
     assert_failure 1
     refute_output --partial 'record='
-    [ ! -e "${XDG_STATE_HOME}/worktool/realbox-records" ]
+    [ ! -e "${state_home}/worktool/realbox-records" ]
     [[ "${stderr}" == *"record: cannot resolve ${HOME}/.local"* ]]
 }
 
